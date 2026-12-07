@@ -81,11 +81,29 @@ jobs:
       with:
         java-version: '${{ matrix.java-version }}'
         distribution: ${{ matrix.distribution }}
+    - &restore-gradle
+      name: Restore Gradle dependencies and wrapper
+      id: gradle-cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: &gradle-cache-paths |
+          ~/.gradle/caches/modules-2/
+          ~/.gradle/wrapper/dists/
+        key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/*.gradle', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
+        restore-keys: |
+          gradle-${{ runner.os }}-${{ runner.arch }}-
     - name: Build with Gradle
       env:
         JAVA_HOME: ${{ steps.gradle-jdk.outputs.path }}
         TEST_JAVA_HOME: ${{ steps.test-jdk.outputs.path || steps.gradle-jdk.outputs.path }}
       run: ./gradlew build "-PtestJavaExecutable=$TEST_JAVA_HOME/bin/java"
+    # All matrix jobs use the same Gradle JDK and dependencies. A single main build populates the cache.
+    - name: Save Gradle dependencies and wrapper
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.coverage && steps.gradle-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: *gradle-cache-paths
+        key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
     - name: Store coverage report
       if: matrix.coverage
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -109,6 +127,8 @@ jobs:
         with:
           java-version: '25'
           distribution: 'temurin'
+
+      - *restore-gradle
 
       - name: Download coverage reports
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # 8.0.2
