@@ -36,6 +36,10 @@ public final class BytecodeSupport {
 	private BytecodeSupport() {
 	}
 
+	static boolean emitsWideningConversion(Class<?> type) {
+		return WIDENING_SOURCES.containsKey( type );
+	}
+
 	public static void emitBox(MethodVisitor mv, Class<?> type) {
 		BoxingInfo info = BOXING.get( type );
 		if ( info != null ) {

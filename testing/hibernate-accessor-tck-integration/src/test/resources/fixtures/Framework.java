@@ -2,9 +2,11 @@ package framework;
 
 import java.lang.invoke.MethodHandles;
 import java.lang.reflect.InaccessibleObjectException;
+import java.util.Map;
 import java.util.Objects;
 
 import org.hibernate.accessor.AccessorFactory;
+import org.hibernate.accessor.spi.AccessorConfiguration;
 import org.hibernate.accessor.asm.AsmAccessorFactory;
 import org.hibernate.accessor.bytebuddy.ByteBuddyAccessorFactory;
 
@@ -12,16 +14,20 @@ public class Framework {
 	public static void main(String[] args) throws Exception {
 		String strategy = args[0];
 		String placement = args[1];
-		boolean closed = Boolean.parseBoolean( args[2] );
+		String access = args[2];
+		boolean closed = !access.equals( "open" );
 		var lookup = MethodHandles.lookup();
+		var configuration = new AccessorConfiguration( lookup, Map.of(
+				AccessorConfiguration.DUMP_BYTECODE_DIR, args[3],
+				"hibernate.accessor.generation.strategy", args[4] ) );
 		// Bootstrap before discovering any entity classes or their modules.
 		AccessorFactory factory = switch ( strategy ) {
 			case "reflection" -> AccessorFactory.reflection( lookup );
 			case "methodhandle" -> AccessorFactory.methodHandle( lookup );
 			case "lambda" -> AccessorFactory.lambda( lookup );
-			case "asm" -> AsmAccessorFactory.factory( lookup );
-			case "bytebuddy" -> ByteBuddyAccessorFactory.factory( lookup );
-			case "classfile" -> AccessorFactory.classFile( lookup );
+			case "asm" -> AsmAccessorFactory.factory( configuration );
+			case "bytebuddy" -> ByteBuddyAccessorFactory.factory( configuration );
+			case "classfile" -> AccessorFactory.classFile( configuration );
 			default -> throw new AssertionError( strategy );
 		};
 		Class<?> entity = Class.forName( "entities.Entity" );
@@ -43,6 +49,12 @@ public class Framework {
 			expectDenied( () -> AccessorFactory.reflection().valueReader( entity.getDeclaredField( "value" ) ) );
 		}
 		if ( closed ) {
+			if ( access.equals( "exported" ) ) {
+				factory.instantiator( entity.getConstructor( int.class ) ).create( 1 );
+			}
+			else {
+				expectDenied( () -> factory.instantiator( entity.getConstructor( int.class ) ) );
+			}
 			expectDenied( () -> factory.valueReader( entity.getDeclaredField( "value" ) ) );
 			expectDenied( () -> factory.valueWriter( entity.getDeclaredField( "value" ) ) );
 			expectDenied( () -> factory.valueReader( entity.getDeclaredMethod( "getValue" ) ) );
