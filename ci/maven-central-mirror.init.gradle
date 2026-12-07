@@ -1,0 +1,8 @@
+// Apply before each build declares its repositories, including the separate buildSrc build.
+beforeSettings { settings ->
+    settings.dependencyResolutionManagement.repositories.maven {
+        name = 'GoogleMavenCentralMirror'
+        url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+        mavenContent { releasesOnly() }
+    }
+}
