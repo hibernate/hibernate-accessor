@@ -9,8 +9,11 @@ package org.hibernate.accessor.asm.aot;
 public record AotFieldMetadata( String name, String descriptor, boolean isPrimitive,
 								String declaringClass)
 		implements AotMemberMetadata {
+	// A dot cannot occur in a JVM field name or descriptor.
+	static final String KEY_SEPARATOR = ".";
+
 	@Override
 	public String lookupKey() {
-		return name();
+		return name() + KEY_SEPARATOR + descriptor();
 	}
 }

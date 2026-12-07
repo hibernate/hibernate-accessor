@@ -19,12 +19,9 @@ import static org.hibernate.accessor.asm.aot.GeneratorConstants.READER_INTERFACE
 import static org.hibernate.accessor.asm.aot.GeneratorConstants.WRITER_INTERFACE_INTERNAL;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Label;
@@ -43,48 +40,20 @@ class FactoryGenerator implements Opcodes {
 	private final int stringChunkSize;
 	private final GenerationNames names;
 
-	FactoryGenerator(GenerationNames names, int stringChunkSize) {
+	private final Map<String, Integer> classIndexes = new LinkedHashMap<>();
+	private final List<DispatchTarget> targets;
+
+	FactoryGenerator(GenerationNames names, int stringChunkSize, List<DispatchTarget> targets) {
 		this.names = names;
 		this.stringChunkSize = stringChunkSize;
+		this.targets = List.copyOf( targets );
 		FACTORY_IMPLEMENTATION_INTERNAL = names.factory().replace( '.', '/' );
-	}
-
-	private final Map<String, String> dispatchTargets = new LinkedHashMap<>();
-	private final Map<String, Integer> classIndexes = new LinkedHashMap<>();
-	private final Set<String> interfaceTargets = new HashSet<>();
-
-	private final Set<String> fieldReaderClasses = new LinkedHashSet<>();
-	private final Set<String> methodReaderClasses = new LinkedHashSet<>();
-	private final Set<String> fieldWriterClasses = new LinkedHashSet<>();
-	private final Set<String> methodWriterClasses = new LinkedHashSet<>();
-	private final Set<String> instantiatorClasses = new LinkedHashSet<>();
-
-	void registerDispatchTarget(String declaringClassFqcn, String dispatchTargetInternal, boolean isInterface) {
-		classIndexes.computeIfAbsent( declaringClassFqcn, ignored -> classIndexes.size() );
-		dispatchTargets.put( declaringClassFqcn, dispatchTargetInternal );
-		if ( isInterface ) {
-			interfaceTargets.add( dispatchTargetInternal );
+		for ( int i = 0; i < targets.size(); i++ ) {
+			String declaringClass = targets.get( i ).declaringClass();
+			if ( classIndexes.putIfAbsent( declaringClass, i ) != null ) {
+				throw new IllegalArgumentException( "Duplicate accessor target: " + declaringClass );
+			}
 		}
-	}
-
-	void registerFieldReader(String declaringClassFqcn) {
-		fieldReaderClasses.add( declaringClassFqcn );
-	}
-
-	void registerMethodReader(String declaringClassFqcn) {
-		methodReaderClasses.add( declaringClassFqcn );
-	}
-
-	void registerFieldWriter(String declaringClassFqcn) {
-		fieldWriterClasses.add( declaringClassFqcn );
-	}
-
-	void registerMethodWriter(String declaringClassFqcn) {
-		methodWriterClasses.add( declaringClassFqcn );
-	}
-
-	void registerInstantiator(String declaringClassFqcn) {
-		instantiatorClasses.add( declaringClassFqcn );
 	}
 
 	byte[] generate(boolean withFallback) {
@@ -105,15 +74,17 @@ class FactoryGenerator implements Opcodes {
 		generateConstructor( cw, withFallback );
 		generateCreateMethod( cw, withFallback );
 
-		generateValueAccessor( cw, withFallback, "valueReader", "java/lang/reflect/Field",
-				METHOD_NAME_FIELD_READER_INDEX, READER_INTERFACE_INTERNAL, fieldReaderClasses );
-		generateValueAccessor( cw, withFallback, "valueReader", "java/lang/reflect/Method",
-				METHOD_NAME_METHOD_READER_INDEX, READER_INTERFACE_INTERNAL, methodReaderClasses );
-		generateValueAccessor( cw, withFallback, "valueWriter", "java/lang/reflect/Field",
-				METHOD_NAME_FIELD_WRITER_INDEX, WRITER_INTERFACE_INTERNAL, fieldWriterClasses );
-		generateValueAccessor( cw, withFallback, "valueWriter", "java/lang/reflect/Method",
-				METHOD_NAME_METHOD_WRITER_INDEX, WRITER_INTERFACE_INTERNAL, methodWriterClasses );
-		generateInstantiatorMethod( cw, withFallback );
+		List<String> classNames = List.copyOf( classIndexes.keySet() );
+		generateAccessor( cw, withFallback, "valueReader", "java/lang/reflect/Field",
+				METHOD_NAME_FIELD_READER_INDEX, READER_INTERFACE_INTERNAL, classNames );
+		generateAccessor( cw, withFallback, "valueReader", "java/lang/reflect/Method",
+				METHOD_NAME_METHOD_READER_INDEX, READER_INTERFACE_INTERNAL, classNames );
+		generateAccessor( cw, withFallback, "valueWriter", "java/lang/reflect/Field",
+				METHOD_NAME_FIELD_WRITER_INDEX, WRITER_INTERFACE_INTERNAL, classNames );
+		generateAccessor( cw, withFallback, "valueWriter", "java/lang/reflect/Method",
+				METHOD_NAME_METHOD_WRITER_INDEX, WRITER_INTERFACE_INTERNAL, classNames );
+		generateAccessor( cw, withFallback, "instantiator", "java/lang/reflect/Constructor",
+				METHOD_NAME_INSTANTIATOR_INDEX, INSTANTIATOR_INTERFACE_INTERNAL, classNames );
 		generateMultiValueAccessor( cw, "multiValueReader", MULTI_VALUE_READER_INTERFACE_INTERNAL );
 		generateMultiValueAccessor( cw, "multiValueWriter", MULTI_VALUE_WRITER_INTERFACE_INTERNAL );
 
@@ -146,6 +117,13 @@ class FactoryGenerator implements Opcodes {
 		mv.visitInsn( ARETURN );
 		mv.visitLabel( field );
 		mv.visitVarInsn( ALOAD, 1 );
+		mv.visitLdcInsn( AotFieldMetadata.KEY_SEPARATOR );
+		mv.visitMethodInsn( INVOKEVIRTUAL, "java/lang/String", "concat", "(Ljava/lang/String;)Ljava/lang/String;", false );
+		mv.visitVarInsn( ALOAD, 0 );
+		mv.visitTypeInsn( CHECKCAST, "java/lang/reflect/Field" );
+		mv.visitMethodInsn( INVOKEVIRTUAL, "java/lang/reflect/Field", "getType", "()Ljava/lang/Class;", false );
+		mv.visitMethodInsn( INVOKEVIRTUAL, "java/lang/Class", "descriptorString", "()Ljava/lang/String;", false );
+		mv.visitMethodInsn( INVOKEVIRTUAL, "java/lang/String", "concat", "(Ljava/lang/String;)Ljava/lang/String;", false );
 		mv.visitInsn( ARETURN );
 		mv.visitMaxs( 0, 0 );
 		mv.visitEnd();
@@ -340,7 +318,7 @@ class FactoryGenerator implements Opcodes {
 	// Example generated code (names, types and indexes depend on the registered members):
 	// public ValueReader valueReader(Field member) {
 	//     String className = member.getDeclaringClass().getName();
-	//     String key = NamingUtil.memberKey(member);
+	//     String key = memberKey(member);
 	//     switch (className) {
 	//         case "example.Model": {
 	//             if (member.getDeclaringClass() != Model.class) break;
@@ -354,22 +332,25 @@ class FactoryGenerator implements Opcodes {
 	//     // Without fallback: throw new UnsupportedOperationException(className + "." + key);
 	// }
 	// Method readers and field/method writers use the corresponding host lookup and factory overload.
-	private void generateValueAccessor(ClassWriter cw, boolean withFallback, String factoryMethodName,
-			String reflectType, String hostMethodName, String returnInterface, Set<String> classes) {
+	private void generateAccessor(ClassWriter cw, boolean withFallback, String factoryMethodName,
+			String reflectType, String hostMethodName, String returnInterface, List<String> classNames) {
 		String hostMethodDesc = MEMBER_LOOKUP_DESCRIPTOR;
 
 		MethodVisitor mv = cw.visitMethod( ACC_PUBLIC, factoryMethodName,
 				"(L" + reflectType + ";)L" + returnInterface + ";", null, null );
 		mv.visitCode();
 
-		// Use the same core validation as the runtime factories, before lookup or fallback.
-		mv.visitVarInsn( ALOAD, 1 );
-		boolean field = reflectType.equals( "java/lang/reflect/Field" );
-		mv.visitMethodInsn( INVOKESTATIC, "org/hibernate/accessor/spi/MemberValidation",
-				field ? "validateInstanceMember" : factoryMethodName.equals( "valueReader" ) ? "validateReaderMethod" : "validateWriterMethod",
-				field ? "(Ljava/lang/reflect/Member;)V" : "(Ljava/lang/reflect/Method;)V", false );
+		boolean constructor = METHOD_NAME_INSTANTIATOR_INDEX.equals( hostMethodName );
+		if ( !constructor ) {
+			// Validate field and method shape before lookup or fallback.
+			mv.visitVarInsn( ALOAD, 1 );
+			boolean field = reflectType.equals( "java/lang/reflect/Field" );
+			mv.visitMethodInsn( INVOKESTATIC, "org/hibernate/accessor/spi/MemberValidation",
+					field ? "validateInstanceMember" : factoryMethodName.equals( "valueReader" ) ? "validateReaderMethod" : "validateWriterMethod",
+					field ? "(Ljava/lang/reflect/Member;)V" : "(Ljava/lang/reflect/Method;)V", false );
+		}
 
-		// slot 0 = this, slot 1 = field/method arg
+		// slot 0 = this, slot 1 = reflected member
 		// Extract className -> slot 2
 		mv.visitVarInsn( ALOAD, 1 );
 		mv.visitMethodInsn( INVOKEVIRTUAL, reflectType, "getDeclaringClass",
@@ -380,18 +361,23 @@ class FactoryGenerator implements Opcodes {
 
 		// Extract member key -> slot 3
 		mv.visitVarInsn( ALOAD, 1 );
-		mv.visitMethodInsn( INVOKESTATIC, FACTORY_IMPLEMENTATION_INTERNAL, "memberKey",
-				"(Ljava/lang/reflect/Member;)Ljava/lang/String;", false );
+		if ( constructor ) {
+			mv.visitMethodInsn( INVOKESTATIC, FACTORY_IMPLEMENTATION_INTERNAL, "constructorDescriptor",
+					"(Ljava/lang/reflect/Constructor;)Ljava/lang/String;", false );
+		}
+		else {
+			mv.visitMethodInsn( INVOKESTATIC, FACTORY_IMPLEMENTATION_INTERNAL, "memberKey",
+					"(Ljava/lang/reflect/Member;)Ljava/lang/String;", false );
+		}
 		mv.visitVarInsn( ASTORE, 3 );
 
-		if ( classes.isEmpty() ) {
+		if ( classNames.isEmpty() ) {
 			emitThrowOrFallback( mv, withFallback, factoryMethodName, reflectType, returnInterface );
 			mv.visitMaxs( 0, 0 );
 			mv.visitEnd();
 			return;
 		}
 
-		List<String> classNames = new ArrayList<>( classes );
 		Label throwLabel = new Label();
 
 		if ( classNames.size() <= stringChunkSize ) {
@@ -418,7 +404,7 @@ class FactoryGenerator implements Opcodes {
 	}
 
 	/** Consumes a member index and leaves an accessor or null for fallback handling. */
-	private void emitAccessorConstruction(MethodVisitor mv, String host, String method, int reflectedMemberSlot) {
+	private void emitAccessorConstruction(MethodVisitor mv, int classIndex, String method, int reflectedMemberSlot) {
 		String implementation = switch ( method ) {
 			case METHOD_NAME_INSTANTIATOR_INDEX -> names.instantiator();
 			case METHOD_NAME_FIELD_READER_INDEX, METHOD_NAME_METHOD_READER_INDEX -> names.reader();
@@ -434,7 +420,7 @@ class FactoryGenerator implements Opcodes {
 		// Move both uninitialized references below the member index.
 		mv.visitInsn( DUP2_X1 );
 		mv.visitInsn( POP2 );
-		pushIntConst( mv, classIndexes.get( host ) );
+		pushIntConst( mv, classIndex );
 		mv.visitInsn( SWAP );
 		String constructorDescriptor = "(II)V";
 		if ( METHOD_NAME_INSTANTIATOR_INDEX.equals( method ) ) {
@@ -468,16 +454,15 @@ class FactoryGenerator implements Opcodes {
 		Label defaultLabel = new Label();
 
 		emitStringSwitch( mv, 2, 4, classNames, defaultLabel, (caseMv, classIdx) -> {
-			String className = classNames.get( classIdx );
-			String target = dispatchTargets.get( className );
-			boolean isIface = interfaceTargets.contains( target );
+			int index = classIndexes.get( classNames.get( classIdx ) );
+			DispatchTarget target = targets.get( index );
 
-			emitDeclaringClassCheck( caseMv, className, 1, throwLabel );
+			emitDeclaringClassCheck( caseMv, target, 1, throwLabel );
 
 			caseMv.visitVarInsn( ALOAD, 3 );
-			caseMv.visitMethodInsn( INVOKESTATIC, target, hostMethodName,
-					hostMethodDesc, isIface );
-			emitAccessorConstruction( caseMv, className, hostMethodName, 1 );
+			caseMv.visitMethodInsn( INVOKESTATIC, target.internalOwner(), hostMethodName,
+					hostMethodDesc, target.interfaceOwner() );
+			emitAccessorConstruction( caseMv, index, hostMethodName, 1 );
 			caseMv.visitInsn( DUP );
 			Label notNull = new Label();
 			caseMv.visitJumpInsn( IFNONNULL, notNull );
@@ -603,16 +588,15 @@ class FactoryGenerator implements Opcodes {
 		// slot 0 = className, slot 1 = memberName, slot 2 = reflected member
 		Label mismatch = new Label();
 		emitStringSwitch( mv, 0, 3, classNames, defaultLabel, (caseMv, classIdx) -> {
-			String className = classNames.get( classIdx );
-			String target = dispatchTargets.get( className );
-			boolean isIface = interfaceTargets.contains( target );
+			int index = classIndexes.get( classNames.get( classIdx ) );
+			DispatchTarget target = targets.get( index );
 
-			emitDeclaringClassCheck( caseMv, className, 2, mismatch );
+			emitDeclaringClassCheck( caseMv, target, 2, mismatch );
 
 			caseMv.visitVarInsn( ALOAD, 1 );
-			caseMv.visitMethodInsn( INVOKESTATIC, target, hostMethodName,
-					hostMethodDesc, isIface );
-			emitAccessorConstruction( caseMv, className, hostMethodName, 2 );
+			caseMv.visitMethodInsn( INVOKESTATIC, target.internalOwner(), hostMethodName,
+					hostMethodDesc, target.interfaceOwner() );
+			emitAccessorConstruction( caseMv, index, hostMethodName, 2 );
 			caseMv.visitInsn( ARETURN );
 		} );
 
@@ -636,112 +620,14 @@ class FactoryGenerator implements Opcodes {
 		mv.visitEnd();
 	}
 
-	// Example generated code (names, types and indexes depend on the registered members):
-	// public Instantiator instantiator(Constructor constructor) {
-	//     String className = constructor.getDeclaringClass().getName();
-	//     String key = NamingUtil.constructorDescriptor(constructor);
-	//     switch (className) {
-	//         case "example.Model": {
-	//             if (constructor.getDeclaringClass() != Model.class) break;
-	//             int memberIndex = Model.$$__hibernateAccessor_instantiatorIndex(key);
-	//             if (memberIndex >= 0) return new GeneratedInstantiator(0, memberIndex, constructor.getParameterCount());
-	//             break;
-	//         }
-	//     }
-	//     return fallback.instantiator(constructor);
-	//     // Without fallback: throw new UnsupportedOperationException(className + "." + key);
-	// }
-	private void generateInstantiatorMethod(ClassWriter cw, boolean withFallback) {
-		String hostMethodDesc = MEMBER_LOOKUP_DESCRIPTOR;
-
-		MethodVisitor mv = cw.visitMethod( ACC_PUBLIC, "instantiator",
-				"(Ljava/lang/reflect/Constructor;)L" + INSTANTIATOR_INTERFACE_INTERNAL + ";",
-				null, null );
-		mv.visitCode();
-
-		// Extract className -> slot 2
-		mv.visitVarInsn( ALOAD, 1 );
-		mv.visitMethodInsn( INVOKEVIRTUAL, "java/lang/reflect/Constructor", "getDeclaringClass",
-				"()Ljava/lang/Class;", false );
-		mv.visitMethodInsn( INVOKEVIRTUAL, "java/lang/Class", "getName",
-				"()Ljava/lang/String;", false );
-		mv.visitVarInsn( ASTORE, 2 );
-
-		// Extract constructor descriptor -> slot 3
-		mv.visitVarInsn( ALOAD, 1 );
-		mv.visitMethodInsn( INVOKESTATIC, FACTORY_IMPLEMENTATION_INTERNAL, "constructorDescriptor",
-				"(Ljava/lang/reflect/Constructor;)Ljava/lang/String;", false );
-		mv.visitVarInsn( ASTORE, 3 );
-
-		if ( instantiatorClasses.isEmpty() ) {
-			emitThrowOrFallback( mv, withFallback, "instantiator", "java/lang/reflect/Constructor",
-					INSTANTIATOR_INTERFACE_INTERNAL );
-			mv.visitMaxs( 0, 0 );
-			mv.visitEnd();
-			return;
-		}
-
-		List<String> classNames = new ArrayList<>( instantiatorClasses );
-		Label throwLabel = new Label();
-
-		if ( classNames.size() <= stringChunkSize ) {
-			Label defaultLabel = new Label();
-
-			emitStringSwitch( mv, 2, 4, classNames, defaultLabel, (caseMv, classIdx) -> {
-				String className = classNames.get( classIdx );
-				String target = dispatchTargets.get( className );
-				boolean isIface = interfaceTargets.contains( target );
-
-				emitDeclaringClassCheck( caseMv, className, 1, throwLabel );
-
-				caseMv.visitVarInsn( ALOAD, 3 );
-				caseMv.visitMethodInsn( INVOKESTATIC, target, METHOD_NAME_INSTANTIATOR_INDEX,
-						hostMethodDesc, isIface );
-				emitAccessorConstruction( caseMv, className, METHOD_NAME_INSTANTIATOR_INDEX, 1 );
-				caseMv.visitInsn( DUP );
-				Label notNull = new Label();
-				caseMv.visitJumpInsn( IFNONNULL, notNull );
-				caseMv.visitInsn( POP );
-				caseMv.visitJumpInsn( GOTO, throwLabel );
-				caseMv.visitLabel( notNull );
-				caseMv.visitInsn( ARETURN );
-			} );
-
-			mv.visitLabel( defaultLabel );
-			mv.visitFrame( F_SAME, 0, null, 0, null );
-			mv.visitJumpInsn( GOTO, throwLabel );
-		}
-		else {
-			// Chunked dispatch for instantiator (same pattern as value accessor)
-			generateValueAccessorChunked( cw, mv, "instantiator_" + METHOD_NAME_INSTANTIATOR_INDEX,
-					classNames, METHOD_NAME_INSTANTIATOR_INDEX, hostMethodDesc,
-					INSTANTIATOR_INTERFACE_INTERNAL, throwLabel );
-		}
-
-		mv.visitLabel( throwLabel );
-		mv.visitFrame( F_FULL, 4,
-				new Object[] {
-						FACTORY_IMPLEMENTATION_INTERNAL,
-						"java/lang/reflect/Constructor",
-						"java/lang/String",
-						"java/lang/String" },
-				0, null );
-		emitThrowOrFallback( mv, withFallback, "instantiator", "java/lang/reflect/Constructor", INSTANTIATOR_INTERFACE_INTERNAL );
-
-		mv.visitMaxs( 0, 0 );
-		mv.visitEnd();
-	}
-
-	private void emitDeclaringClassCheck(MethodVisitor mv, String className, int memberSlot, Label mismatch) {
+	private static void emitDeclaringClassCheck(MethodVisitor mv, DispatchTarget target, int memberSlot, Label mismatch) {
 		mv.visitVarInsn( ALOAD, memberSlot );
 		mv.visitMethodInsn( INVOKEINTERFACE, "java/lang/reflect/Member", "getDeclaringClass", "()Ljava/lang/Class;", true );
-		String host = className.replace( '.', '/' );
-		String target = dispatchTargets.get( className );
-		if ( host.equals( target ) ) {
-			mv.visitLdcInsn( Type.getObjectType( host ) );
+		if ( target.publicDeclaringClass() ) {
+			mv.visitLdcInsn( Type.getObjectType( GenerationUtil.fqcnToName( target.declaringClass() ) ) );
 		}
 		else {
-			mv.visitMethodInsn( INVOKESTATIC, target, METHOD_NAME_HOST_CLASS, "()Ljava/lang/Class;", false );
+			mv.visitMethodInsn( INVOKESTATIC, target.internalOwner(), METHOD_NAME_HOST_CLASS, "()Ljava/lang/Class;", false );
 		}
 		mv.visitJumpInsn( IF_ACMPNE, mismatch );
 	}

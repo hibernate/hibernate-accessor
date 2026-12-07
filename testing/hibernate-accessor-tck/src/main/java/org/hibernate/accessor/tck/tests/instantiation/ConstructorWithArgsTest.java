@@ -2,9 +2,11 @@ package org.hibernate.accessor.tck.tests.instantiation;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.lang.reflect.Constructor;
+import java.math.BigDecimal;
 
 import org.hibernate.accessor.AccessorFactory;
 import org.hibernate.accessor.Instantiator;
@@ -25,6 +27,20 @@ public class ConstructorWithArgsTest {
 	@BeforeAll
 	void setup() {
 		factory = TckHelper.factory();
+	}
+
+	@Test
+	void constructsJdkString() throws Exception {
+		String input = "union";
+		String copy = factory.instantiator( String.class.getConstructor( String.class ) ).create( input );
+		assertEquals( input, copy );
+		assertNotSame( input, copy );
+	}
+
+	@Test
+	void constructsJdkNumber() throws Exception {
+		var constructor = BigDecimal.class.getConstructor( long.class );
+		assertEquals( BigDecimal.valueOf( 42 ), factory.instantiator( constructor ).create( 42L ) );
 	}
 
 	@Test

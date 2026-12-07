@@ -49,9 +49,9 @@ class AsmAotCollisionTest {
 			assertThat( field.getInt( instance ) ).isEqualTo( i );
 		}
 		assertThat( bean.getMethod( "$$__hibernateAccessor_fieldReaderIndex", String.class )
-				.invoke( null, collisionName( COUNT ) ) ).isEqualTo( -1 );
+				.invoke( null, collisionName( COUNT ) + ".I" ) ).isEqualTo( -1 );
 		assertThat( bean.getMethod( "$$__hibernateAccessor_fieldWriterIndex", String.class )
-				.invoke( null, collisionName( COUNT ) ) ).isEqualTo( -1 );
+				.invoke( null, collisionName( COUNT ) + ".I" ) ).isEqualTo( -1 );
 	}
 
 	@ParameterizedTest
