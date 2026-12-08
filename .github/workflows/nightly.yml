@@ -1,20 +1,13 @@
 name: Nightly
+run-name: Nightly (${{ github.ref_name }})
 
 on:
-  schedule:
-    - cron: '25 3 * * *'
   workflow_dispatch:
 
 permissions: { }
 
 jobs:
   reproducible-build-check:
-    strategy:
-      fail-fast: false
-      matrix:
-        branch: [ 'main' ]
     uses: hibernate/.github/.github/workflows/reproducible-build-check.yml@main
-    with:
-      branch: ${{ matrix.branch }}
     permissions:
       contents: read

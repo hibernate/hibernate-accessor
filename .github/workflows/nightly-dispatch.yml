@@ -1,0 +1,23 @@
+name: Nightly Dispatch
+
+on:
+  schedule:
+    - cron: '25 3 * * *'
+  workflow_dispatch:
+
+permissions: { }
+
+jobs:
+  dispatch:
+    name: Queue nightly for main
+    if: github.repository == 'hibernate/hibernate-accessor'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch nightly build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: gh workflow run nightly.yml --repo "$REPOSITORY" --ref main
