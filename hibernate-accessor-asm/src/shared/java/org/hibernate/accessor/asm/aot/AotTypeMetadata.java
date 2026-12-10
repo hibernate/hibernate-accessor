@@ -13,7 +13,7 @@ import java.util.Comparator;
  */
 public record AotTypeMetadata(  String packageName, String name, String host,
 								boolean isPublic, boolean isInterface)
-		implements Comparable<AotTypeMetadata> {
+		implements AotRegistration, Comparable<AotTypeMetadata> {
 
 	public AotTypeMetadata(String packageName, String name, String host, boolean isPublic, boolean isInterface) {
 		this.packageName = packageName == null ? "" : packageName;
@@ -21,6 +21,11 @@ public record AotTypeMetadata(  String packageName, String name, String host,
 		this.host = host;
 		this.isPublic = isPublic;
 		this.isInterface = isInterface;
+	}
+
+	@Override
+	public String declaringClass() {
+		return host;
 	}
 
 	// A non-public host (class or interface) gets injected PUBLIC STATIC accessor methods, but the

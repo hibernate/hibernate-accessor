@@ -226,7 +226,8 @@ delegate to it using field, method, or constructor indexes for `TABLESWITCH` dis
 ### `PER_MEMBER`
 
 Generates a dedicated class for each single-value reader or writer that accesses the field or
-invokes the getter or setter directly. Constructor instantiators use reflection in this mode.
+invokes the getter or setter directly. Constructor creation delegates to the shared fallback, which tries method handles first
+and uses reflection if it cannot create a method-handle instantiator.
 
 ### Selecting a generation strategy
 
@@ -273,13 +274,28 @@ Use the same generator configuration for host emission and generated implementat
 See [AOT dispatch benchmarks](performance/benchmark-aot/README.md) for fixed-workload chunk
 sweeps, configurable entity/field counts, and HotSpot inlining diagnostics.
 
-The caller supplies descriptor-based host/member metadata and `GenerationNames` (binary names of
-four output classes). `generateClasses(hosts, withFallback)` returns a
-map of binary class names to bytes: public bridges for non-public hosts, shared reader/writer/
-instantiator implementations, and an `AccessorFactory` implementation. Individual `generateBridge`, `generateReader`, `generateWriter`, `generateInstantiator` and
-`generateFactory` methods are also available for integrations that publish these pieces separately.
-The host's position in
-`hosts` is its class index in the factory and shared implementations only.
+Pass an ordered list of `AotRegistration` to `generateClasses(registrations, withFallback)`.
+Register each declaring type once. Its position is its class index in the factory and shared
+implementations. Choose the registration according to where its dispatch methods belong:
+
+* `AotTypeMetadata` identifies a transformed host. The host visitor receives the selected
+  members and injects dispatch methods with access to private members. For a non-public host,
+  package the forwarding bridge named by `host.dispatchTarget()` with the host.
+* `AotPublicDispatcherRegistration` identifies a public class or interface by binary name,
+  interface flag, and descriptor-based sets of declared readers, writers, and constructors.
+  It emits a dispatcher alongside the factory. For example, register `java.lang.String` and
+  the constructor descriptor `([C)V` to call `String(char[])` without opening `java.lang`.
+  The caller ensures that each requested member is public, methods and fields are instance
+  members, fields selected for writing are non-final, and constructors belong to concrete
+  classes. The dispatcher must be able to resolve and access the target and signature types
+  through its runtime classloader and module. Unregistered members follow the configured fallback.
+
+`GenerationNames` supplies binary names for the factory and the shared reader, writer and
+instantiator. The returned map contains class bytes keyed by binary name. Package the shared
+implementations, factory and public dispatchers together. Individual `generateBridge`,
+`generateReader`, `generateWriter`, `generateInstantiator` and `generateFactory` methods are
+available for integrations that publish transformed-host pieces separately.
+
 `emitHostMethods(visitor, host, readers, writers, constructors)`
 adds lookup and dispatch methods before the downstream visitor's `visitEnd`; use a writer that
 computes stack frames and maxima. Member indexes use a consistent sorted order. Accessors dispatch
@@ -287,7 +303,7 @@ first by host index, then by member index inside the transformed host, allowing 
 
 When using the low-level generator, the caller owns member discovery, final-field filtering, enhancement ordering, class definition,
 module permissions and lifecycle. Resolve registrations against the final transformed bytecode before
-emitting host methods. Do not supply writers for fields that remain final. Keep bridges in their host's
+emitting host methods. Do not supply writers for fields that remain final. Keep host-side bridges in their host's
 runtime package and classloader. Injected public methods expose registered private members; this API
 is for trusted framework integration and does not establish module reads or exports.
 
@@ -298,7 +314,7 @@ one of the three shared implementations with its application class index and the
 Hosts reference neither generated implementation classes nor runtime creation hooks. This lets independent
 application classloaders use the same parent-loaded host, even when regenerating the application changes
 its class indexes. Identical host bytes, member registrations and generator settings produce identical
-transformed host bytes regardless of unrelated hosts being added, removed or reordered. Bridges forward
+transformed host bytes regardless of unrelated hosts being added, removed or reordered. Host-side bridges forward
 these integer lookups and must still be defined alongside their hosts.
 
 GenerationNames specifies four generated class names. hostVisitor and emitHostMethods generate host 
@@ -315,8 +331,7 @@ Install the intended fallback on the first call, before anything else can reques
 
 Generated code depends on the JDK, the core `hibernate-accessor` artifact (including its validation
 SPI) and registered application classes. It has no dependency on ASM, Byte Buddy, or either generator
-artifact: those dependencies can be removed after augmentation. Generation does not define classes or
-resolve application classes through reflection.
+artifact: those dependencies can be removed after augmentation. Generation uses descriptors and does not load the registered types.
 
 Single-member writers and constructors support the library's primitive widening rules; narrowing
 is rejected and constructor argument counts are checked. Both multi-value methods deliberately throw
