@@ -62,6 +62,10 @@ final class ClassFileUtils {
 	private ClassFileUtils() {
 	}
 
+	static boolean emitsWideningConversion(Class<?> type) {
+		return WIDENING_SOURCES.containsKey( type );
+	}
+
 	static ClassDesc classDesc(Class<?> type) {
 		return ClassDesc.ofDescriptor( type.descriptorString() );
 	}

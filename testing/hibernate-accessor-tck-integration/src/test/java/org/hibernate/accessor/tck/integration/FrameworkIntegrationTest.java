@@ -23,18 +23,25 @@ class FrameworkIntegrationTest {
 	Path directory;
 
 	static Stream<Arguments> deployments() {
-		return Stream.of( "reflection", "methodhandle", "lambda", "asm", "bytebuddy", "classfile" )
+		Stream<Arguments> standard = Stream.of( "reflection", "methodhandle", "lambda", "asm", "bytebuddy", "classfile" )
 				.flatMap( strategy -> Stream.of(
-						Arguments.of( strategy, "classpath", false ),
-						Arguments.of( strategy, "modulepath", false ),
-						Arguments.of( strategy, "mixed", false ),
-						Arguments.of( strategy, "modulepath", true )
+						Arguments.of( strategy, "classpath", "open", "BULK_SWITCH" ),
+						Arguments.of( strategy, "modulepath", "open", "BULK_SWITCH" ),
+						Arguments.of( strategy, "mixed", "open", "BULK_SWITCH" ),
+						Arguments.of( strategy, "modulepath", "exported", "BULK_SWITCH" ),
+						Arguments.of( strategy, "modulepath", "unexported", "BULK_SWITCH" )
 				) );
+		Stream<Arguments> perMemberClosed = Stream.of( "asm", "bytebuddy", "classfile" )
+				.flatMap( strategy -> Stream.of(
+						Arguments.of( strategy, "modulepath", "exported", "PER_MEMBER" ),
+						Arguments.of( strategy, "modulepath", "unexported", "PER_MEMBER" )
+				) );
+		return Stream.concat( standard, perMemberClosed );
 	}
 
-	@ParameterizedTest(name = "{0}: {1}, closed={2}")
+	@ParameterizedTest(name = "{0} ({3}): {1}, access={2}")
 	@MethodSource("deployments")
-	void frameworkLookupControlsAccess(String strategy, String placement, boolean closed) throws Exception {
+	void frameworkLookupControlsAccess(String strategy, String placement, String access, String mode) throws Exception {
 		String dependencies = System.getProperty( "accessor.runtime.path" );
 		Path entitySource = source( "entity/Entity.java", "Entity.java" );
 		Path frameworkSource = source( "framework/Framework.java", "Framework.java" );
@@ -42,11 +49,17 @@ class FrameworkIntegrationTest {
 		Path framework = directory.resolve( "framework" );
 		boolean modular = !placement.equals( "classpath" );
 		boolean namedEntity = placement.equals( "modulepath" );
+		boolean closed = !access.equals( "open" );
 		List<String> entityCompile = new ArrayList<>( List.of( "-d", entities.toString(), entitySource.toString() ) );
 		if ( namedEntity ) {
 			Path descriptor = entitySource.resolveSibling( "module-info.java" );
-			Files.writeString( descriptor, "module integration.entities { "
-					+ ( closed ? "" : "opens entities to integration.framework;" ) + " }" );
+			String directive = switch ( access ) {
+				case "open" -> "opens entities to integration.framework;";
+				case "exported" -> "exports entities to integration.framework;";
+				case "unexported" -> "";
+				default -> throw new AssertionError( access );
+			};
+			Files.writeString( descriptor, "module integration.entities { " + directive + " }" );
 			entityCompile.add( descriptor.toString() );
 		}
 		compile( entityCompile );
@@ -91,7 +104,7 @@ class FrameworkIntegrationTest {
 			command.addAll( List.of( "--class-path", dependencies + File.pathSeparator + framework
 					+ File.pathSeparator + entities, "framework.Framework" ) );
 		}
-		command.addAll( List.of( strategy, placement, Boolean.toString( closed ) ) );
+		command.addAll( List.of( strategy, placement, access, directory.resolve( "dump" ).toString(), mode ) );
 		// Each case gets a fresh JVM: read edges, openings and injected bridges cannot leak between cases.
 		Path output = directory.resolve( "process.log" );
 		Process process = new ProcessBuilder( command ).redirectErrorStream( true ).redirectOutput( output.toFile() ).start();
@@ -99,6 +112,9 @@ class FrameworkIntegrationTest {
 			assertThat( process.waitFor( 30, TimeUnit.SECONDS ) ).as( "integration process completed" ).isTrue();
 			assertThat( process.exitValue() ).withFailMessage( Files.readString( output ) ).isZero();
 			assertThat( Files.readString( output ) ).contains( "PASS:" );
+			if ( closed && ( strategy.equals( "asm" ) || strategy.equals( "bytebuddy" ) || strategy.equals( "classfile" ) ) ) {
+				assertThat( directory.resolve( "dump" ) ).doesNotExist();
+			}
 		}
 		finally {
 			process.destroyForcibly();
