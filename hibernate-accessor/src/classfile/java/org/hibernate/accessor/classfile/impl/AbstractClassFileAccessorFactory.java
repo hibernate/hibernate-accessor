@@ -73,7 +73,7 @@ public abstract class AbstractClassFileAccessorFactory implements AccessorFactor
 		try {
 			return doValueReader( field );
 		}
-		catch (RuntimeException | LinkageError e) {
+		catch (RuntimeException | NoClassDefFoundError | IllegalAccessError e) {
 			LOG.debugf( e, "Failed to create ClassFile API value reader for %s, using fallback", field );
 			return fallback.valueReader( field );
 		}
@@ -87,7 +87,7 @@ public abstract class AbstractClassFileAccessorFactory implements AccessorFactor
 		try {
 			return doValueReader( method );
 		}
-		catch (RuntimeException | LinkageError e) {
+		catch (RuntimeException | NoClassDefFoundError | IllegalAccessError e) {
 			LOG.debugf( e, "Failed to create ClassFile API value reader for %s, using fallback", method );
 			return fallback.valueReader( method );
 		}
@@ -104,7 +104,7 @@ public abstract class AbstractClassFileAccessorFactory implements AccessorFactor
 		try {
 			return doValueWriter( field );
 		}
-		catch (RuntimeException | LinkageError e) {
+		catch (RuntimeException | NoClassDefFoundError | IllegalAccessError e) {
 			LOG.debugf( e, "Failed to create ClassFile API value writer for %s, using fallback", field );
 			return fallback.valueWriter( field );
 		}
@@ -118,7 +118,7 @@ public abstract class AbstractClassFileAccessorFactory implements AccessorFactor
 		try {
 			return doValueWriter( setter );
 		}
-		catch (RuntimeException | LinkageError e) {
+		catch (RuntimeException | NoClassDefFoundError | IllegalAccessError e) {
 			LOG.debugf( e, "Failed to create ClassFile API value writer for %s, using fallback", setter );
 			return fallback.valueWriter( setter );
 		}
@@ -141,7 +141,7 @@ public abstract class AbstractClassFileAccessorFactory implements AccessorFactor
 			}
 			return generateBulkBasedReader( members );
 		}
-		catch (RuntimeException | LinkageError e) {
+		catch (RuntimeException | NoClassDefFoundError | IllegalAccessError e) {
 			LOG.debugf( e, "Failed to create ClassFile API multi-value reader for %s, using fallback", declaringClass );
 			return fallback.multiValueReader( declaringClass, members );
 		}
@@ -169,7 +169,7 @@ public abstract class AbstractClassFileAccessorFactory implements AccessorFactor
 			}
 			return generateBulkBasedWriter( members );
 		}
-		catch (RuntimeException | LinkageError e) {
+		catch (RuntimeException | NoClassDefFoundError | IllegalAccessError e) {
 			LOG.debugf( e, "Failed to create ClassFile API multi-value writer for %s, using fallback", declaringClass );
 			return fallback.multiValueWriter( declaringClass, members );
 		}

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -14,9 +15,11 @@ import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.hibernate.accessor.AccessorFactory;
+import org.hibernate.accessor.MultiValueReader;
 import org.hibernate.accessor.ValueReader;
 import org.hibernate.accessor.spi.AccessorConfiguration;
 import org.hibernate.accessor.tck.tests.beans.LifecycleBean;
@@ -150,6 +153,40 @@ public abstract class AbstractPreflightTest {
 		assertFalse( hasDumpedClass() );
 		factory.valueReader( LifecycleBean.class.getField( "value" ) );
 		assertTrue( hasDumpedClass() );
+	}
+
+	@Test
+	void missingOrInaccessibleDependencyAllowsFallback() throws Exception {
+		for ( LinkageError failure : new LinkageError[] { new NoClassDefFoundError(), new IllegalAccessError() } ) {
+			Class<?> type = beanWithDependencyFailure( failure );
+			var field = type.getField( "value" );
+			var bean = type.getConstructor().newInstance();
+			field.set( bean, "test" );
+			assertArrayEquals( new Object[] { "test" }, factory().multiValueReader( type, field ).get( bean ) );
+		}
+		assertFalse( hasDumpedClass() );
+	}
+
+	@Test
+	void malformedBytecodeIsNotHiddenByFallback() throws Exception {
+		for ( LinkageError failure : new LinkageError[] { new VerifyError(), new ClassFormatError() } ) {
+			Class<?> type = beanWithDependencyFailure( failure );
+			var field = type.getField( "value" );
+			assertSame( failure, assertThrows( LinkageError.class, () -> factory().multiValueReader( type, field ) ) );
+		}
+	}
+
+	private static Class<?> beanWithDependencyFailure(LinkageError failure) throws ClassNotFoundException {
+		String bean = LifecycleBean.class.getName();
+		return new IsolatingClassLoader( Set.of( bean ), LifecycleBean.class.getClassLoader() ) {
+			@Override
+			protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+				if ( name.equals( MultiValueReader.class.getName() ) ) {
+					throw failure;
+				}
+				return super.loadClass( name, resolve );
+			}
+		}.loadClass( bean );
 	}
 
 	@Test

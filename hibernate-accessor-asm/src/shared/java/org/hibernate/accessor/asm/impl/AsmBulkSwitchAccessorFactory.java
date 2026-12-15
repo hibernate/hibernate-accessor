@@ -31,7 +31,7 @@ public class AsmBulkSwitchAccessorFactory extends AbstractAsmAccessorFactory {
 			AsmBulkAccessor accessor = getOrCreateBulkAccessor( constructor.getDeclaringClass() );
 			return new AsmInstantiator<>( accessor, accessor.constructorIndex( constructor ), constructor.getParameterCount() );
 		}
-		catch (RuntimeException | LinkageError e) {
+		catch (RuntimeException | NoClassDefFoundError | IllegalAccessError e) {
 			getLogger().debugf( e, "Failed to create ASM instantiator for %s, using fallback", constructor.getDeclaringClass() );
 			return fallback.instantiator( constructor );
 		}

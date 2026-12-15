@@ -35,7 +35,7 @@ public class ClassFileAccessorFactory extends AbstractClassFileAccessorFactory {
 			ClassFileBulkAccessor accessor = getOrCreateBulkAccessor( constructor.getDeclaringClass() );
 			return new ClassFileInstantiator<>( accessor, accessor.constructorIndex( constructor ), constructor.getParameterCount() );
 		}
-		catch (RuntimeException | LinkageError e) {
+		catch (RuntimeException | NoClassDefFoundError | IllegalAccessError e) {
 			getLogger().debugf( e, "Failed to create ClassFile API instantiator for %s, using fallback", constructor.getDeclaringClass() );
 			return fallback.instantiator( constructor );
 		}
