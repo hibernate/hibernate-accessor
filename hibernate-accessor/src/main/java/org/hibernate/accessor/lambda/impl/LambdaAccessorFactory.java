@@ -55,6 +55,9 @@ public class LambdaAccessorFactory implements AccessorFactory {
 
 	@Override
 	public <T> Instantiator<T> instantiator(Constructor<T> constructor) {
+		if ( Modifier.isAbstract( constructor.getDeclaringClass().getModifiers() ) ) {
+			return reflectionFallback.instantiator( constructor );
+		}
 		try {
 			return new LambdaInstantiator<>(
 					access.privateLookup( constructor.getDeclaringClass() ),

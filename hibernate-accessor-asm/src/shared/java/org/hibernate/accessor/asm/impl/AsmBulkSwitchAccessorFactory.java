@@ -3,6 +3,7 @@ package org.hibernate.accessor.asm.impl;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 
 import org.hibernate.accessor.Instantiator;
 import org.hibernate.accessor.ValueReader;
@@ -23,6 +24,9 @@ public class AsmBulkSwitchAccessorFactory extends AbstractAsmAccessorFactory {
 
 	@Override
 	public <T> Instantiator<T> instantiator(Constructor<T> constructor) {
+		if ( Modifier.isAbstract( constructor.getDeclaringClass().getModifiers() ) ) {
+			return reflectionFallback.instantiator( constructor );
+		}
 		try {
 			AsmBulkAccessor accessor = getOrCreateBulkAccessor( constructor.getDeclaringClass() );
 			return new AsmInstantiator<>( accessor, accessor.constructorIndex( constructor ), constructor.getParameterCount() );

@@ -3,6 +3,7 @@ package org.hibernate.accessor.classfile.impl;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 
 import org.hibernate.accessor.Instantiator;
 import org.hibernate.accessor.ValueReader;
@@ -27,6 +28,9 @@ public class ClassFileAccessorFactory extends AbstractClassFileAccessorFactory {
 
 	@Override
 	public <T> Instantiator<T> instantiator(Constructor<T> constructor) {
+		if ( Modifier.isAbstract( constructor.getDeclaringClass().getModifiers() ) ) {
+			return reflectionFallback.instantiator( constructor );
+		}
 		try {
 			ClassFileBulkAccessor accessor = getOrCreateBulkAccessor( constructor.getDeclaringClass() );
 			return new ClassFileInstantiator<>( accessor, accessor.constructorIndex( constructor ), constructor.getParameterCount() );
