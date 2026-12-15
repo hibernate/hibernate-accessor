@@ -349,7 +349,7 @@ public class PrimitiveFieldAccessTest {
 
 		ValueWriter writer = factory.valueWriter( field );
 
-		assertThrows( RuntimeException.class, () -> writer.set( bean, 42L ) ); // Long -> int
+		assertThrows( ClassCastException.class, () -> writer.set( bean, 42L ) ); // Long -> int
 	}
 
 	@Test
@@ -360,6 +360,6 @@ public class PrimitiveFieldAccessTest {
 
 		ValueWriter writer = factory.valueWriter( setter );
 
-		assertThrows( RuntimeException.class, () -> writer.set( bean, 42L ) ); // Long -> int
+		assertThrows( ClassCastException.class, () -> writer.set( bean, 42L ) ); // Long -> int
 	}
 }

@@ -24,6 +24,9 @@ public class ReflectionMethodValueWriter implements ValueWriter {
 			method.invoke( instance, value );
 		}
 		catch (RuntimeException | IllegalAccessException e) {
+			if ( e instanceof IllegalArgumentException && method.getDeclaringClass().isInstance( instance ) ) {
+				ReflectionConversions.checkArgument( method.getParameterTypes()[0], value );
+			}
 			throw CoreLog.INSTANCE.errorInvokingMember( method, Objects.toString( instance ), e, e.getMessage() );
 		}
 		catch (InvocationTargetException e) {

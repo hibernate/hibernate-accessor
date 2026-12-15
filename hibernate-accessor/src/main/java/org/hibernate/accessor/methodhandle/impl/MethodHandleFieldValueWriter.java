@@ -17,10 +17,10 @@ public class MethodHandleFieldValueWriter implements ValueWriter {
 		try {
 			setter.invoke( instance, value );
 		}
+		catch (ClassCastException | NullPointerException | Error e) {
+			throw e;
+		}
 		catch (Throwable t) {
-			if ( t instanceof Error ) {
-				throw (Error) t;
-			}
 			throw CoreLog.INSTANCE.errorInvokingHandle( setter, String.valueOf( instance ), t, t.getMessage() );
 		}
 	}

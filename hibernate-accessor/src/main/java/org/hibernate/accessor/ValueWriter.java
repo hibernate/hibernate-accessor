@@ -17,7 +17,9 @@ public interface ValueWriter {
 	 * that a checked exception may therefore be thrown even though it is not declared here.
 	 *
 	 * @param instance the object to write to
-	 * @param value the value to set
+	 * @param value the value to set, allowing unboxing and primitive widening
+	 * @throws NullPointerException if a primitive field or parameter receives {@code null}
+	 * @throws ClassCastException if a non-null value cannot be converted to the field or parameter type
 	 * @throws AccessorException if the accessor infrastructure itself fails (as opposed to
 	 * the setter body throwing, which propagates unchanged)
 	 */

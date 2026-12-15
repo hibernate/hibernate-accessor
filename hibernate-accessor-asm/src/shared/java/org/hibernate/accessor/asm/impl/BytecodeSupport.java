@@ -9,8 +9,6 @@ import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 
 public final class BytecodeSupport {
-	private static final String EXCEPTION_INTERNAL = "org/hibernate/accessor/AccessorException";
-
 	private static final Map<Class<?>, BoxingInfo> BOXING = Map.of(
 			boolean.class, new BoxingInfo( "java/lang/Boolean", "Z", "booleanValue", "()Z" ),
 			byte.class, new BoxingInfo( "java/lang/Byte", "B", "byteValue", "()B" ),
@@ -59,18 +57,10 @@ public final class BytecodeSupport {
 	 * primitive {@code type}, accepting any smaller primitive wrapper via a widening
 	 * conversion (mirroring the reflection semantics). For a {@code type} that admits no
 	 * widening (boolean, byte, char) or a reference type, this behaves exactly like
-	 * {@link #emitUnboxOrCast}. A value whose type does not match and cannot be widened
-	 * results in a {@code AccessorException} being thrown.
+	 * {@link #emitUnboxOrCast}. The JVM reports an incompatible wrapper with
+	 * {@link ClassCastException} and unboxing null with {@link NullPointerException}.
 	 */
 	public static void emitWideningUnbox(MethodVisitor mv, Class<?> type) {
-		emitWideningUnbox( mv, type, false );
-	}
-
-	public static void emitConstructorArgument(MethodVisitor mv, Class<?> type) {
-		emitWideningUnbox( mv, type, true );
-	}
-
-	private static void emitWideningUnbox(MethodVisitor mv, Class<?> type, boolean constructorArgument) {
 		List<Class<?>> sources = WIDENING_SOURCES.get( type );
 		if ( sources == null ) {
 			// boolean, byte, char, or a reference type: nothing widens to it
@@ -82,14 +72,10 @@ public final class BytecodeSupport {
 		Label end = new Label();
 
 		// Fast path: the value already is the target's wrapper (the common case).
-		Label notExact = new Label();
+		Label unbox = new Label();
 		mv.visitInsn( Opcodes.DUP );
 		mv.visitTypeInsn( Opcodes.INSTANCEOF, target.wrapperInternal );
-		mv.visitJumpInsn( Opcodes.IFEQ, notExact );
-		mv.visitTypeInsn( Opcodes.CHECKCAST, target.wrapperInternal );
-		mv.visitMethodInsn( Opcodes.INVOKEVIRTUAL, target.wrapperInternal, target.unboxMethod, target.unboxDesc, false );
-		mv.visitJumpInsn( Opcodes.GOTO, end );
-		mv.visitLabel( notExact );
+		mv.visitJumpInsn( Opcodes.IFNE, unbox );
 
 		// Widening paths: unbox the smaller wrapper, then widen the primitive on the stack.
 		for ( Class<?> source : sources ) {
@@ -105,19 +91,9 @@ public final class BytecodeSupport {
 			mv.visitLabel( skip );
 		}
 
-		if ( constructorArgument ) {
-			// Let the JVM distinguish a failed cast from unboxing null.
-			emitUnboxOrCast( mv, type );
-		}
-		else {
-			mv.visitInsn( Opcodes.POP );
-			mv.visitTypeInsn( Opcodes.NEW, EXCEPTION_INTERNAL );
-			mv.visitInsn( Opcodes.DUP );
-			mv.visitLdcInsn( "Cannot convert value to primitive type '" + type.getName() + "'" );
-			mv.visitMethodInsn( Opcodes.INVOKESPECIAL, EXCEPTION_INTERNAL, "<init>", "(Ljava/lang/String;)V", false );
-			mv.visitInsn( Opcodes.ATHROW );
-		}
-
+		// Exact wrappers jump here. Incompatible values fall through to the same cast and unboxing.
+		mv.visitLabel( unbox );
+		emitUnboxOrCast( mv, type );
 		mv.visitLabel( end );
 	}
 

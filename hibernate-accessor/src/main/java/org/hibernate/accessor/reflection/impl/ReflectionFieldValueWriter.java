@@ -22,6 +22,9 @@ public class ReflectionFieldValueWriter implements ValueWriter {
 			field.set( instance, value );
 		}
 		catch (RuntimeException | IllegalAccessException e) {
+			if ( e instanceof IllegalArgumentException && field.getDeclaringClass().isInstance( instance ) ) {
+				ReflectionConversions.checkArgument( field.getType(), value );
+			}
 			throw CoreLog.INSTANCE.errorInvokingMember( field, Objects.toString( instance ), e,
 					e.getMessage() );
 		}

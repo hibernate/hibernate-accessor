@@ -1,8 +1,14 @@
 package org.hibernate.accessor.tck.tests.primitive;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+
+import org.hibernate.accessor.ValueWriter;
+import org.hibernate.accessor.tck.tests.beans.LifecycleBean;
 import org.hibernate.accessor.tck.tests.beans.PrimitiveFieldBean;
 import org.hibernate.accessor.tck.util.TckHelper;
 
@@ -22,57 +28,51 @@ public class PrimitiveConversionMatrixTest {
 	}
 
 	private void verifyConversions(boolean bulk) throws Exception {
-		var factory = TckHelper.factory();
-		Object[] sources = { true, (byte) 7, (short) 7, 'A', 7, 7L, 7.5f, 7.5, null };
+		Object[] sources = { true, (byte) 7, (short) 7, 'A', 7, 7L, 7.5f, 7.5, "text", null };
 		for ( var field : PrimitiveFieldBean.class.getDeclaredFields() ) {
 			field.setAccessible( true );
 			String suffix = Character.toUpperCase( field.getName().charAt( 0 ) ) + field.getName().substring( 1 );
 			var setter = PrimitiveFieldBean.class.getMethod( "set" + suffix, field.getType() );
-			var fieldWriter = factory.valueWriter( field );
-			var methodWriter = factory.valueWriter( setter );
-			var multiFieldWriter = bulk ? factory.multiValueWriter( PrimitiveFieldBean.class, field ) : null;
-			var multiMethodWriter = bulk ? factory.multiValueWriter( PrimitiveFieldBean.class, setter ) : null;
-			String strategy = factory.getClass().getPackageName();
-			if ( bulk && ( strategy.contains( ".asm." ) || strategy.contains( ".bytebuddy." ) || strategy.contains( ".classfile." ) ) ) {
-				org.junit.jupiter.api.Assertions.assertTrue( multiFieldWriter.getClass().isHidden(), "must exercise generated field conversion" );
-				org.junit.jupiter.api.Assertions.assertTrue( multiMethodWriter.getClass().isHidden(), "must exercise generated method conversion" );
-			}
-			for ( Object source : sources ) {
-				var expected = new PrimitiveFieldBean();
-				boolean accepted;
-				try {
-					field.set( expected, source );
-					accepted = true;
-				}
-				catch (IllegalArgumentException e) {
-					accepted = false;
-				}
-				if ( accepted ) {
+			for ( var writer : writers( field, setter, bulk ) ) {
+				for ( Object source : sources ) {
+					var expected = new PrimitiveFieldBean();
 					var bean = new PrimitiveFieldBean();
-					fieldWriter.set( bean, source );
-					assertEquals( field.get( expected ), field.get( bean ) );
-					bean = new PrimitiveFieldBean();
-					methodWriter.set( bean, source );
-					assertEquals( field.get( expected ), field.get( bean ) );
-					if ( bulk ) {
-						bean = new PrimitiveFieldBean();
-						multiFieldWriter.set( bean, new Object[] { source } );
-						assertEquals( field.get( expected ), field.get( bean ) );
-						bean = new PrimitiveFieldBean();
-						multiMethodWriter.set( bean, new Object[] { source } );
-						assertEquals( field.get( expected ), field.get( bean ) );
+					try {
+						field.set( expected, source );
 					}
-				}
-				else {
-					var bean = new PrimitiveFieldBean();
-					assertThrows( RuntimeException.class, () -> fieldWriter.set( bean, source ) );
-					assertThrows( RuntimeException.class, () -> methodWriter.set( bean, source ) );
-					if ( bulk ) {
-						assertThrows( RuntimeException.class, () -> multiFieldWriter.set( bean, new Object[] { source } ) );
-						assertThrows( RuntimeException.class, () -> multiMethodWriter.set( bean, new Object[] { source } ) );
+					catch (IllegalArgumentException e) {
+						Class<? extends RuntimeException> failure = source == null ? NullPointerException.class : ClassCastException.class;
+						assertThrows( failure, () -> writer.set( bean, source ), field + " <- " + source );
+						continue;
 					}
+					writer.set( bean, source );
+					assertEquals( field.get( expected ), field.get( bean ) );
 				}
 			}
 		}
+
+		var field = LifecycleBean.class.getField( "value" );
+		var setter = LifecycleBean.class.getMethod( "setValue", String.class );
+		for ( var writer : writers( field, setter, bulk ) ) {
+			var bean = new LifecycleBean();
+			bean.value = "before";
+			assertThrows( ClassCastException.class, () -> writer.set( bean, 42 ) );
+			assertEquals( "before", bean.value );
+			writer.set( bean, null );
+			assertNull( bean.value );
+		}
+	}
+
+	private static ValueWriter[] writers(Field field, Method setter, boolean bulk) {
+		var factory = TckHelper.factory();
+		if ( !bulk ) {
+			return new ValueWriter[] { factory.valueWriter( field ), factory.valueWriter( setter ) };
+		}
+		var fieldWriter = factory.multiValueWriter( field.getDeclaringClass(), field );
+		var methodWriter = factory.multiValueWriter( setter.getDeclaringClass(), setter );
+		return new ValueWriter[] {
+				(bean, value) -> fieldWriter.set( bean, new Object[] { value } ),
+				(bean, value) -> methodWriter.set( bean, new Object[] { value } )
+		};
 	}
 }

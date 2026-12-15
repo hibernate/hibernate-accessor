@@ -52,7 +52,7 @@ public class MultiValueConversionTest {
 	@Test
 	void directFieldsRejectNarrowing() throws Exception {
 		var writer = TckHelper.factory().multiValueWriter( Bean.class, Bean.class.getField( "value" ) );
-		assertThrows( RuntimeException.class, () -> writer.set( new Bean(), new Object[] { 1.5 } ) );
+		assertThrows( ClassCastException.class, () -> writer.set( new Bean(), new Object[] { 1.5 } ) );
 	}
 
 	@Test
