@@ -36,7 +36,7 @@ class SingleImplGenerator implements Opcodes {
 		this.chunks = chunks;
 	}
 
-	byte[] generateReaderImpl(List<AotTypeMetadata> hostClasses) {
+	byte[] generateReaderImpl(List<DispatchTarget> hostClasses) {
 		String className = fqcnToName( names.reader() );
 		ClassWriter cw = new ClassWriter( ClassWriter.COMPUTE_FRAMES );
 
@@ -65,7 +65,7 @@ class SingleImplGenerator implements Opcodes {
 		return cw.toByteArray();
 	}
 
-	byte[] generateWriterImpl(List<AotTypeMetadata> hostClasses) {
+	byte[] generateWriterImpl(List<DispatchTarget> hostClasses) {
 		String className = fqcnToName( names.writer() );
 		ClassWriter cw = new ClassWriter( ClassWriter.COMPUTE_FRAMES );
 
@@ -92,7 +92,7 @@ class SingleImplGenerator implements Opcodes {
 		return cw.toByteArray();
 	}
 
-	byte[] generateInstantiatorImpl(List<AotTypeMetadata> hostClasses) {
+	byte[] generateInstantiatorImpl(List<DispatchTarget> hostClasses) {
 		String className = fqcnToName( names.instantiator() );
 		ClassWriter cw = new ClassWriter( ClassWriter.COMPUTE_FRAMES );
 
@@ -190,7 +190,7 @@ class SingleImplGenerator implements Opcodes {
 	// }
 	// Instantiator.create(Object... arguments) uses the same shape, calling each host's create method.
 	// A non-public host is called through its public bridge class.
-	private static void generateDispatchSwitch(MethodVisitor mv, String className, List<AotTypeMetadata> hostClasses,
+	private static void generateDispatchSwitch(MethodVisitor mv, String className, List<DispatchTarget> hostClasses,
 			String staticMethodName, String staticMethodDesc, int targetArgSlot) {
 		int count = hostClasses.size();
 		if ( count == 0 ) {
@@ -210,10 +210,10 @@ class SingleImplGenerator implements Opcodes {
 		for ( int i = 0; i < count; i++ ) {
 			mv.visitLabel( labels[i] );
 			mv.visitFrame( F_SAME, 0, null, 0, null );
-			AotTypeMetadata type = hostClasses.get( i );
+			DispatchTarget type = hostClasses.get( i );
 
-			String hostClass = fqcnToName( type.dispatchTarget() );
-			boolean isInterface = type.dispatchTargetIsInterface();
+			String hostClass = type.internalOwner();
+			boolean isInterface = type.interfaceOwner();
 
 			mv.visitVarInsn( ALOAD, 0 );
 			mv.visitFieldInsn( GETFIELD, className, "memberIndex", "I" );
@@ -235,7 +235,7 @@ class SingleImplGenerator implements Opcodes {
 	//         default: throw new IllegalArgumentException("Unknown class index " + this.classIndex);
 	//     }
 	// }
-	private static void generateWriteDispatchSwitch(MethodVisitor mv, String className, List<AotTypeMetadata> hostClasses) {
+	private static void generateWriteDispatchSwitch(MethodVisitor mv, String className, List<DispatchTarget> hostClasses) {
 		int count = hostClasses.size();
 		if ( count == 0 ) {
 			throwIllegalArgumentWithClassIndex( mv, className );
@@ -255,9 +255,9 @@ class SingleImplGenerator implements Opcodes {
 			mv.visitLabel( labels[i] );
 			mv.visitFrame( F_SAME, 0, null, 0, null );
 
-			AotTypeMetadata type = hostClasses.get( i );
-			String hostClass = fqcnToName( type.dispatchTarget() );
-			boolean isInterface = type.dispatchTargetIsInterface();
+			DispatchTarget type = hostClasses.get( i );
+			String hostClass = type.internalOwner();
+			boolean isInterface = type.interfaceOwner();
 
 			mv.visitVarInsn( ALOAD, 0 );
 			mv.visitFieldInsn( GETFIELD, className, "memberIndex", "I" );
@@ -274,7 +274,7 @@ class SingleImplGenerator implements Opcodes {
 	}
 
 	private void generateChunkedDispatch(ClassWriter cw, String className, String publicMethodName, String publicMethodDesc,
-			List<AotTypeMetadata> hostClasses, String staticMethodName, String staticMethodDesc, int targetArgSlot,
+			List<DispatchTarget> hostClasses, String staticMethodName, String staticMethodDesc, int targetArgSlot,
 			boolean returnsVoid, int chunkSize) {
 		int total = hostClasses.size();
 		int chunkCount = ( total - 1 ) / chunkSize + 1;
@@ -282,7 +282,7 @@ class SingleImplGenerator implements Opcodes {
 		for ( int chunk = 0; chunk < chunkCount; chunk++ ) {
 			int start = chunk * chunkSize;
 			int end = Math.min( start + chunkSize, total );
-			List<AotTypeMetadata> chunkHosts = hostClasses.subList( start, end );
+			List<DispatchTarget> chunkHosts = hostClasses.subList( start, end );
 
 			String chunkMethodName = publicMethodName + "$" + chunk;
 			MethodVisitor mv = cw.visitMethod( ACC_PRIVATE, chunkMethodName, publicMethodDesc, null, null );
@@ -297,7 +297,7 @@ class SingleImplGenerator implements Opcodes {
 				chunkCount, returnsVoid, chunkSize );
 	}
 
-	private void generateChunkedWriteDispatch(ClassWriter cw, String className, List<AotTypeMetadata> hostClasses) {
+	private void generateChunkedWriteDispatch(ClassWriter cw, String className, List<DispatchTarget> hostClasses) {
 		int chunkSize = chunks.typeWrite();
 		int total = hostClasses.size();
 		int chunkCount = ( total - 1 ) / chunkSize + 1;
@@ -306,7 +306,7 @@ class SingleImplGenerator implements Opcodes {
 		for ( int chunk = 0; chunk < chunkCount; chunk++ ) {
 			int start = chunk * chunkSize;
 			int end = Math.min( start + chunkSize, total );
-			List<AotTypeMetadata> chunkHosts = hostClasses.subList( start, end );
+			List<DispatchTarget> chunkHosts = hostClasses.subList( start, end );
 
 			String chunkMethodName = "set$" + chunk;
 			MethodVisitor mv = cw.visitMethod( ACC_PRIVATE, chunkMethodName, publicMethodDesc, null, null );
@@ -329,7 +329,7 @@ class SingleImplGenerator implements Opcodes {
 	// }
 	// create$1(Object[] arguments) has the same shape, calling host instantiation methods.
 	private static void generateDispatchSwitchWithOffset(MethodVisitor mv, String className,
-			List<AotTypeMetadata> hostClasses,
+			List<DispatchTarget> hostClasses,
 			String staticMethodName, String staticMethodDesc, int targetArgSlot, int indexOffset) {
 		int count = hostClasses.size();
 		Label[] labels = new Label[count];
@@ -346,9 +346,9 @@ class SingleImplGenerator implements Opcodes {
 			mv.visitLabel( labels[i] );
 			mv.visitFrame( F_SAME, 0, null, 0, null );
 
-			AotTypeMetadata type = hostClasses.get( i );
-			String hostClass = fqcnToName( type.dispatchTarget() );
-			boolean isInterface = type.dispatchTargetIsInterface();
+			DispatchTarget type = hostClasses.get( i );
+			String hostClass = type.internalOwner();
+			boolean isInterface = type.interfaceOwner();
 
 			mv.visitVarInsn( ALOAD, 0 );
 			mv.visitFieldInsn( GETFIELD, className, "memberIndex", "I" );
@@ -371,7 +371,7 @@ class SingleImplGenerator implements Opcodes {
 	//     }
 	// }
 	private static void generateWriteDispatchSwitchWithOffset(MethodVisitor mv, String className,
-			List<AotTypeMetadata> hostClasses,
+			List<DispatchTarget> hostClasses,
 			int indexOffset) {
 		int count = hostClasses.size();
 		Label[] labels = new Label[count];
@@ -388,9 +388,9 @@ class SingleImplGenerator implements Opcodes {
 			mv.visitLabel( labels[i] );
 			mv.visitFrame( F_SAME, 0, null, 0, null );
 
-			AotTypeMetadata type = hostClasses.get( i );
-			String hostClass = fqcnToName( type.dispatchTarget() );
-			boolean isInterface = type.dispatchTargetIsInterface();
+			DispatchTarget type = hostClasses.get( i );
+			String hostClass = type.internalOwner();
+			boolean isInterface = type.interfaceOwner();
 
 			mv.visitVarInsn( ALOAD, 0 );
 			mv.visitFieldInsn( GETFIELD, className, "memberIndex", "I" );

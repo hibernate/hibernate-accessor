@@ -16,6 +16,8 @@ import org.hibernate.accessor.asm.aot.AotFieldMetadata;
 import org.hibernate.accessor.asm.aot.AotMemberMetadata;
 import org.hibernate.accessor.asm.aot.AotMethodMetadata;
 import org.hibernate.accessor.asm.aot.AotParameterMetadata;
+import org.hibernate.accessor.asm.aot.AotPublicDispatcherRegistration;
+import org.hibernate.accessor.asm.aot.AotRegistration;
 import org.hibernate.accessor.asm.aot.AotTypeMetadata;
 import org.hibernate.accessor.asm.aot.AsmAotGenerator;
 import org.hibernate.accessor.asm.aot.GenerationNames;
@@ -47,6 +49,12 @@ public final class AsmAotProcessor {
 	 * Input and output directories must be disjoint. Output must be empty to avoid stale classes.
 	 */
 	public void process(Path input, Path output, Predicate<String> selectHost, boolean withFallback) throws IOException {
+		process( input, output, selectHost, List.of(), withFallback );
+	}
+
+	public void process(Path input, Path output, Predicate<String> selectHost, List<AotPublicDispatcherRegistration> publicTargets,
+			boolean withFallback)
+			throws IOException {
 		input = input.toAbsolutePath().normalize();
 		output = output.toAbsolutePath().normalize();
 		if ( input.startsWith( output ) || output.startsWith( input ) ) {
@@ -74,7 +82,7 @@ public final class AsmAotProcessor {
 				}
 			}
 		}
-		List<AotTypeMetadata> hosts = new ArrayList<>();
+		List<AotRegistration> registrations = new ArrayList<>( publicTargets );
 		for ( var entry : classes.entrySet() ) {
 			String name = entry.getKey();
 			if ( name.equals( "module-info" )
@@ -126,9 +134,9 @@ public final class AsmAotProcessor {
 			ClassWriter transformed = new ClassWriter( reader, ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS );
 			reader.accept( generator.hostVisitor( transformed, host, readers, writers, constructors ), 0 );
 			entry.setValue( transformed.toByteArray() );
-			hosts.add( host );
+			registrations.add( host );
 		}
-		for ( var entry : generator.generateClasses( hosts, withFallback ).entrySet() ) {
+		for ( var entry : generator.generateClasses( registrations, withFallback ).entrySet() ) {
 			if ( classes.putIfAbsent( entry.getKey(), entry.getValue() ) != null ) {
 				throw new IllegalArgumentException( "Generated class collides with input: " + entry.getKey() );
 			}

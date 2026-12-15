@@ -1,5 +1,7 @@
 package org.hibernate.accessor.asm.aot;
 
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -7,6 +9,8 @@ import java.util.Objects;
 import java.util.Set;
 
 import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 
 /**
@@ -135,26 +139,71 @@ public final class AsmAotGenerator {
 		return method.declaringClass() + "#" + method.name() + " " + method.descriptor();
 	}
 
-	/** Generates bridges, the three shared implementations, and the factory, keyed by binary name.
+	/** Generates classes keyed by binary name, using registration order for class indexes.
+	 * Package bridges for non-public transformed hosts with their hosts. Package public dispatchers,
+	 * the three shared implementations and the factory together.
 	 * The factory exposes create(), or create(AccessorFactory) when fallback is enabled.
 	 * Both are first-call-wins: the singleton is built by whichever call finds it uninitialized, and
 	 * later calls return it unchanged, discarding any fallback they were given. Install the intended
 	 * fallback on the first call; there is no way to replace it afterwards.
 	 * Both multi-value factory methods throw MultiValueAccessorGenerationException.
 	 */
-	public Map<String, byte[]> generateClasses(List<AotTypeMetadata> hosts, boolean withFallback) {
-		hosts = List.copyOf( hosts );
-		Map<String, byte[]> output = new LinkedHashMap<>();
-		for ( AotTypeMetadata host : hosts ) {
-			if ( host.needsBridge() ) {
-				output.put( host.dispatchTarget(), generateBridge( host ) );
+	public Map<String, byte[]> generateClasses(List<? extends AotRegistration> registrations, boolean withFallback) {
+		registrations = List.copyOf( registrations );
+		var occupied = new HashSet<String>();
+		for ( var registration : registrations ) {
+			if ( !occupied.add( registration.declaringClass() ) ) {
+				throw new IllegalArgumentException( "Duplicate accessor target: " + registration.declaringClass() );
 			}
 		}
-		output.put( names.reader(), generateReader( hosts ) );
-		output.put( names.writer(), generateWriter( hosts ) );
-		output.put( names.instantiator(), generateInstantiator( hosts ) );
-		output.put( names.factory(), generateFactory( hosts, withFallback ) );
+		for ( var name : List.of( names.reader(), names.writer(), names.instantiator(), names.factory() ) ) {
+			reserveOutput( occupied, name );
+		}
+		for ( var registration : registrations ) {
+			if ( registration instanceof AotTypeMetadata host && host.needsBridge() ) {
+				reserveOutput( occupied, host.dispatchTarget() );
+			}
+		}
+		List<DispatchTarget> targets = new ArrayList<>( registrations.size() );
+		Map<String, byte[]> output = new LinkedHashMap<>();
+		int index = 0;
+		for ( var registration : registrations ) {
+			if ( registration instanceof AotTypeMetadata host ) {
+				targets.add( DispatchTarget.transformed( host ) );
+				if ( host.needsBridge() ) {
+					output.put( host.dispatchTarget(), generateBridge( host ) );
+				}
+			}
+			else if ( registration instanceof AotPublicDispatcherRegistration dispatcher ) {
+				String owner;
+				do {
+					owner = names.factory() + "$PublicDispatcher" + index++;
+				} while ( !occupied.add( owner ) );
+				output.put( owner, generatePublicDispatcher( owner, dispatcher ) );
+				targets.add( new DispatchTarget( dispatcher.declaringClass(), true, owner, false ) );
+			}
+		}
+		var impl = new SingleImplGenerator( names, chunks );
+		output.put( names.reader(), impl.generateReaderImpl( targets ) );
+		output.put( names.writer(), impl.generateWriterImpl( targets ) );
+		output.put( names.instantiator(), impl.generateInstantiatorImpl( targets ) );
+		output.put( names.factory(), emitFactory( targets, withFallback ) );
 		return output;
+	}
+
+	private static void reserveOutput(Set<String> occupied, String name) {
+		if ( !occupied.add( name ) ) {
+			throw new IllegalArgumentException( "Generated class collides with another class: " + name );
+		}
+	}
+
+	private byte[] generatePublicDispatcher(String name, AotPublicDispatcherRegistration registration) {
+		var writer = new ClassWriter( ClassWriter.COMPUTE_FRAMES );
+		writer.visit( GeneratorConstants.GENERATED_CLASS_VERSION, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER | Opcodes.ACC_SYNTHETIC,
+				GenerationUtil.fqcnToName( name ), null, "java/lang/Object", null );
+		new HostEmitter( writer, name, false, registration.readers(), registration.writers(), registration.constructors(), chunks ).emit();
+		writer.visitEnd();
+		return writer.toByteArray();
 	}
 
 	/** Emits a public bridge. Define it alongside the host, using host.dispatchTarget() as its name. */
@@ -167,17 +216,17 @@ public final class AsmAotGenerator {
 
 	/** Emits the shared reader implementation using the configured binary name. */
 	public byte[] generateReader(List<AotTypeMetadata> hosts) {
-		return new SingleImplGenerator( names, chunks ).generateReaderImpl( List.copyOf( hosts ) );
+		return new SingleImplGenerator( names, chunks ).generateReaderImpl( dispatchTargets( hosts ) );
 	}
 
 	/** Emits the shared writer implementation using the configured binary name. */
 	public byte[] generateWriter(List<AotTypeMetadata> hosts) {
-		return new SingleImplGenerator( names, chunks ).generateWriterImpl( List.copyOf( hosts ) );
+		return new SingleImplGenerator( names, chunks ).generateWriterImpl( dispatchTargets( hosts ) );
 	}
 
 	/** Emits the shared instantiator implementation using the configured binary name. */
 	public byte[] generateInstantiator(List<AotTypeMetadata> hosts) {
-		return new SingleImplGenerator( names, chunks ).generateInstantiatorImpl( List.copyOf( hosts ) );
+		return new SingleImplGenerator( names, chunks ).generateInstantiatorImpl( dispatchTargets( hosts ) );
 	}
 
 	/** Emits the factory alone; callers must also install its host methods, bridges and implementations.
@@ -186,16 +235,15 @@ public final class AsmAotGenerator {
 	 * return the existing instance and discard theirs.
 	 */
 	public byte[] generateFactory(List<AotTypeMetadata> hosts, boolean withFallback) {
-		FactoryGenerator factory = new FactoryGenerator( names, chunks.typeLookup() );
-		for ( AotTypeMetadata host : List.copyOf( hosts ) ) {
-			factory.registerDispatchTarget( host.host(), host.dispatchTarget().replace( '.', '/' ), host.dispatchTargetIsInterface() );
-			factory.registerFieldReader( host.host() );
-			factory.registerMethodReader( host.host() );
-			factory.registerFieldWriter( host.host() );
-			factory.registerMethodWriter( host.host() );
-			factory.registerInstantiator( host.host() );
-		}
-		return factory.generate( withFallback );
+		return emitFactory( dispatchTargets( hosts ), withFallback );
+	}
+
+	private static List<DispatchTarget> dispatchTargets(List<AotTypeMetadata> hosts) {
+		return hosts.stream().map( DispatchTarget::transformed ).toList();
+	}
+
+	private byte[] emitFactory(List<DispatchTarget> targets, boolean withFallback) {
+		return new FactoryGenerator( names, chunks.typeLookup(), targets ).generate( withFallback );
 	}
 
 }

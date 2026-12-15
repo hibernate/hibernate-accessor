@@ -40,10 +40,15 @@ final class HostEmitter implements Opcodes {
 
 	HostEmitter(ClassVisitor cv, AotTypeMetadata host, Set<AotMemberMetadata> readers,
 			Set<AotMemberMetadata> writers, Set<AotConstructorMetadata> constructors, AotChunkSizes chunks) {
+		this( cv, host.host(), host.isInterface(), readers, writers, constructors, chunks );
+	}
+
+	HostEmitter(ClassVisitor cv, String owner, boolean interfaceOwner, Set<AotMemberMetadata> readers,
+			Set<AotMemberMetadata> writers, Set<AotConstructorMetadata> constructors, AotChunkSizes chunks) {
 		this.cv = cv;
 		this.chunks = chunks;
-		this.className = fqcnToName( host.host() );
-		this.isInterface = host.isInterface();
+		this.className = fqcnToName( owner );
+		this.isInterface = interfaceOwner;
 		this.readers = new TreeSet<>( readers );
 		this.writers = new TreeSet<>( writers );
 		this.constructors = new TreeSet<>( constructors );
@@ -149,8 +154,8 @@ final class HostEmitter implements Opcodes {
 	// Example generated code (names, types and indexes depend on the registered members):
 	// public static int $$__hibernateAccessor_fieldReaderIndex(String key) {
 	//     switch (key) {
-	//         case "name": return 0;
-	//         case "age":  return 1;
+	//         case "name.Ljava/lang/String;": return 0;
+	//         case "age.I":                  return 1;
 	//         default:     return -1;
 	//     }
 	// }
