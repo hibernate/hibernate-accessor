@@ -28,8 +28,8 @@ public sealed interface AotMemberMetadata extends Comparable<AotMemberMetadata>
 	String descriptor();
 
 	/**
-	 * Returns the key in this member's lookup namespace: a field name, or a method name followed by
-	 * its full JVM descriptor. Field and method lookup namespaces are separate.
+	 * Returns the member name and its JVM descriptor as a lookup key. Field keys use a dot
+	 * separator. Field and method lookup namespaces are separate.
 	 */
 	String lookupKey();
 

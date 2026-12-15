@@ -27,6 +27,22 @@ public final class RuntimeProbe {
 		try ( URLClassLoader application = new URLClassLoader( new URL[] { Path.of( args[0] ).toUri().toURL() },
 				RuntimeProbe.class.getClassLoader() ) ) {
 			AccessorFactory factory = (AccessorFactory) application.loadClass( "generated.Factory" ).getMethod( "create" ).invoke( null );
+			equal( "copy", factory.instantiator( String.class.getConstructor( char[].class ) ).create( "copy".toCharArray() ) );
+			equal( 4, factory.valueReader( CharSequence.class.getDeclaredMethod( "length" ) ).get( "copy" ) );
+			var publicBean = factory.instantiator( PublicBean.class.getConstructor() ).create();
+			var publicField = PublicBean.class.getField( "value" );
+			factory.valueWriter( publicField ).set( publicBean, 7 );
+			equal( 7L, factory.valueReader( PublicBean.class.getMethod( "get" ) ).get( publicBean ) );
+			factory.valueWriter( PublicBean.class.getMethod( "set", long.class ) ).set( publicBean, 8 );
+			equal( 8L, factory.valueReader( publicField ).get( publicBean ) );
+			try ( var foreign = new URLClassLoader( new URL[] { PublicBean.class.getProtectionDomain().getCodeSource().getLocation() }, null ) ) {
+				var other = foreign.loadClass( PublicBean.class.getName() );
+				rejects( () -> factory.valueReader( other.getField( "value" ) ) );
+				rejects( () -> factory.valueWriter( other.getField( "value" ) ) );
+				rejects( () -> factory.valueReader( other.getMethod( "get" ) ) );
+				rejects( () -> factory.valueWriter( other.getMethod( "set", long.class ) ) );
+				rejects( () -> factory.instantiator( other.getConstructor() ) );
+			}
 			Class<?> bean = Class.forName( AotBean.class.getName() );
 			var noArgs = factory.instantiator( bean.getDeclaredConstructor() );
 			Object instance = noArgs.create();
