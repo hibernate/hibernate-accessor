@@ -4,6 +4,10 @@ public class Entity {
 	private String value;
 	private final String finalValue;
 
+	public Entity(int value) {
+		this( Integer.toString( value ) );
+	}
+
 	private Entity() {
 		this( "initial" );
 	}

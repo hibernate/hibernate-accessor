@@ -29,15 +29,15 @@ public class ClassFileAccessorFactory extends AbstractClassFileAccessorFactory {
 	@Override
 	public <T> Instantiator<T> instantiator(Constructor<T> constructor) {
 		if ( Modifier.isAbstract( constructor.getDeclaringClass().getModifiers() ) ) {
-			return reflectionFallback.instantiator( constructor );
+			return fallback.instantiator( constructor );
 		}
 		try {
 			ClassFileBulkAccessor accessor = getOrCreateBulkAccessor( constructor.getDeclaringClass() );
 			return new ClassFileInstantiator<>( accessor, accessor.constructorIndex( constructor ), constructor.getParameterCount() );
 		}
-		catch (RuntimeException e) {
-			getLogger().debugf( e, "Failed to create ClassFile API instantiator for %s, falling back to reflection", constructor.getDeclaringClass() );
-			return reflectionFallback.instantiator( constructor );
+		catch (RuntimeException | LinkageError e) {
+			getLogger().debugf( e, "Failed to create ClassFile API instantiator for %s, using fallback", constructor.getDeclaringClass() );
+			return fallback.instantiator( constructor );
 		}
 	}
 

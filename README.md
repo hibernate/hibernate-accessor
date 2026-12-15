@@ -226,7 +226,8 @@ delegate to it using field, method, or constructor indexes for `TABLESWITCH` dis
 ### `PER_MEMBER`
 
 Generates a dedicated class for each single-value reader or writer that accesses the field or
-invokes the getter or setter directly. Constructor instantiators use reflection in this mode.
+invokes the getter or setter directly. Constructor creation delegates to the shared fallback, which tries method handles first
+and uses reflection if it cannot create a method-handle instantiator.
 
 ### Selecting a generation strategy
 

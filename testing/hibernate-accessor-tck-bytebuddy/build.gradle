@@ -26,3 +26,7 @@ def testPerMember = tasks.register( "testPerMember", Test ) {
 tasks.named( "check" ) {
     dependsOn testPerMember
 }
+
+tasks.withType(Test).configureEach {
+    jvmArgs '--add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED'
+}
