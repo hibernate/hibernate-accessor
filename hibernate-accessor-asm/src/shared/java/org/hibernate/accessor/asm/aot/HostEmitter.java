@@ -534,7 +534,7 @@ final class HostEmitter implements Opcodes {
 
 				Type paramType = Type.getType( param.descriptor() );
 				if ( param.isPrimitive() ) {
-					BytecodeSupport.emitWideningUnbox( mv, paramType );
+					BytecodeSupport.emitConstructorArgument( mv, BytecodeSupport.primitiveClass( paramType ) );
 				}
 				else {
 					mv.visitTypeInsn( CHECKCAST, paramType.getInternalName() );

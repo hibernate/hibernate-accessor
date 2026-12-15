@@ -269,7 +269,7 @@ final class AsmBulkAccessorClassGenerator implements Opcodes {
 					mv.visitVarInsn( ALOAD, 2 );
 					emitIntConstant( mv, j );
 					mv.visitInsn( AALOAD );
-					emitWideningUnbox( mv, paramTypes[j] );
+					BytecodeSupport.emitConstructorArgument( mv, paramTypes[j] );
 				}
 				mv.visitMethodInsn(
 						INVOKESPECIAL, targetInternal, "<init>",
