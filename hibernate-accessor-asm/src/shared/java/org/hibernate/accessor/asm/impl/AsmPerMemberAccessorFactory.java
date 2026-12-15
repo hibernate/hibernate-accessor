@@ -46,8 +46,7 @@ public class AsmPerMemberAccessorFactory extends AbstractAsmAccessorFactory {
 
 	@Override
 	public <T> Instantiator<T> instantiator(Constructor<T> constructor) {
-		// PER_MEMBER strategy doesn't generate bulk accessors for single-value access,
-		// so we delegate instantiator creation to reflection fallback
+		// PER_MEMBER generates readers and writers only.
 		return fallback.instantiator( constructor );
 	}
 
@@ -73,7 +72,7 @@ public class AsmPerMemberAccessorFactory extends AbstractAsmAccessorFactory {
 
 	private ValueReader<?> generatePerMemberReader(Member member) {
 		final Class<?> targetClass = member.getDeclaringClass();
-		requireNestmateAccess( targetClass, ValueReader.class );
+		preflight.check( targetClass, ValueReader.class );
 		final byte[] bytecode = AsmPerMemberClassGenerator.generateReader( member );
 		bytecodeDumper.dump( Type.getInternalName( targetClass ) + "$$HibernateAccessorReader_" + member.getName() + "_" + java.util.UUID.randomUUID(), bytecode );
 		try {
@@ -86,7 +85,7 @@ public class AsmPerMemberAccessorFactory extends AbstractAsmAccessorFactory {
 
 	private ValueWriter generatePerMemberWriter(Member member) {
 		final Class<?> targetClass = member.getDeclaringClass();
-		requireNestmateAccess( targetClass, ValueWriter.class );
+		preflight.check( targetClass, ValueWriter.class );
 		final byte[] bytecode = AsmPerMemberClassGenerator.generateWriter( member );
 		bytecodeDumper.dump( Type.getInternalName( targetClass ) + "$$HibernateAccessorWriter_" + member.getName() + "_" + java.util.UUID.randomUUID(), bytecode );
 		try {

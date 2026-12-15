@@ -12,7 +12,6 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
-import org.hibernate.accessor.AccessorException;
 import org.hibernate.accessor.AccessorFactory;
 import org.hibernate.accessor.Instantiator;
 import org.hibernate.accessor.MultiValueAccessorGenerationException;
@@ -21,12 +20,11 @@ import org.hibernate.accessor.MultiValueWriter;
 import org.hibernate.accessor.ValueReader;
 import org.hibernate.accessor.ValueWriter;
 import org.hibernate.accessor.asm.spi.AsmBulkAccessor;
-import org.hibernate.accessor.spi.AccessContext;
 import org.hibernate.accessor.spi.AccessorConfiguration;
-import org.hibernate.accessor.spi.BulkAccessorMetadata;
 import org.hibernate.accessor.spi.BytecodeDumper;
 import org.hibernate.accessor.spi.CrossClassLoaderLookupBridge;
 import org.hibernate.accessor.spi.MemberValidation;
+import org.hibernate.accessor.spi.NestmatePreflight;
 
 import org.jboss.logging.Logger;
 
@@ -47,14 +45,14 @@ public abstract class AbstractAsmAccessorFactory implements org.hibernate.access
 	protected final CrossClassLoaderLookupBridge lookupBridge;
 	protected final BytecodeDumper bytecodeDumper;
 	protected final AccessorFactory fallback;
-	private final AccessContext access;
+	protected final NestmatePreflight preflight;
 	private final ClassValue<AtomicReference<WeakReference<AsmBulkAccessor>>> cache;
 
 	protected AbstractAsmAccessorFactory(AccessorConfiguration configuration) {
 		this.callerLookup = configuration.lookup();
 		this.fallback = AccessorFactory.methodHandle( configuration );
-		this.access = configuration.accessContext();
-		this.lookupBridge = new CrossClassLoaderLookupBridge( access, AsmBridgeClassGenerator::generate,
+		this.preflight = new NestmatePreflight( configuration.accessContext(), AsmBulkAccessor.class );
+		this.lookupBridge = new CrossClassLoaderLookupBridge( configuration.accessContext(), AsmBridgeClassGenerator::generate,
 				AccessorFactory.class.getModule(), AbstractAsmAccessorFactory.class.getModule() );
 		this.bytecodeDumper = new BytecodeDumper( configuration );
 		this.cache = new ClassValue<>() {
@@ -176,24 +174,9 @@ public abstract class AbstractAsmAccessorFactory implements org.hibernate.access
 		}
 	}
 
-	protected void requireNestmateAccess(Class<?> target, Class<?>... dependencies) {
-		try {
-			ClassLoader loader = target.getClassLoader();
-			for ( Class<?> dependency : dependencies ) {
-				if ( Class.forName( dependency.getName(), false, loader ) != dependency ) {
-					throw new AccessorException( "Incompatible " + dependency.getName() + " in loader of " + target.getName() );
-				}
-			}
-			access.privateLookup( target );
-		}
-		catch (ClassNotFoundException | IllegalAccessException e) {
-			throw new AccessorException( "Cannot define accessor for " + target.getName(), e );
-		}
-	}
-
 	protected MultiValueReader generateDirectReader(Member[] members) {
 		final Class<?> targetClass = members[0].getDeclaringClass();
-		requireNestmateAccess( targetClass, MultiValueReader.class );
+		preflight.check( targetClass, MultiValueReader.class );
 		final byte[] bytecode = AsmMultiValueClassGenerator.generateReader( targetClass, members );
 		bytecodeDumper.dump( Type.getInternalName( targetClass ) + "$$HibernateAccessorMultiReader_" + java.util.UUID.randomUUID(), bytecode );
 		try {
@@ -207,7 +190,7 @@ public abstract class AbstractAsmAccessorFactory implements org.hibernate.access
 
 	protected MultiValueWriter generateDirectWriter(Member[] members) {
 		final Class<?> targetClass = members[0].getDeclaringClass();
-		requireNestmateAccess( targetClass, MultiValueWriter.class );
+		preflight.check( targetClass, MultiValueWriter.class );
 		final byte[] bytecode = AsmMultiValueClassGenerator.generateWriter( targetClass, members );
 		bytecodeDumper.dump( Type.getInternalName( targetClass ) + "$$HibernateAccessorMultiWriter_" + java.util.UUID.randomUUID(), bytecode );
 		try {
@@ -265,6 +248,10 @@ public abstract class AbstractAsmAccessorFactory implements org.hibernate.access
 	 * Used by multi-value accessor generation and by the BULK_SWITCH strategy.
 	 */
 	protected final AsmBulkAccessor getOrCreateBulkAccessor(Class<?> declaringClass) {
+		return getOrCreateBulkAccessor( declaringClass, false );
+	}
+
+	private AsmBulkAccessor getOrCreateBulkAccessor(Class<?> declaringClass, boolean preflighted) {
 		// A ClassValue entry can outlive its ClassValue until the key's map is cleaned.
 		// Do not attach a library-defined value strongly to a longer-lived entity class:
 		// it would retain the library's loader even after the factory is discarded.
@@ -278,7 +265,9 @@ public abstract class AbstractAsmAccessorFactory implements org.hibernate.access
 			var reference = slot.get();
 			AsmBulkAccessor accessor = reference == null ? null : reference.get();
 			if ( accessor == null ) {
-				requireNestmateAccess( declaringClass, AsmBulkAccessor.class, BulkAccessorMetadata.class, AccessorException.class );
+				if ( !preflighted ) {
+					preflight.checkBulk( declaringClass );
+				}
 				accessor = AsmBulkAccessorBuilder.create( declaringClass, lookupBridge, callerLookup, bytecodeDumper );
 				slot.set( new WeakReference<>( accessor ) );
 			}
@@ -295,12 +284,12 @@ public abstract class AbstractAsmAccessorFactory implements org.hibernate.access
 		// Preflight every declaring class up front so an ineligible superclass does not leave
 		// a partially emitted bulk accessor for an earlier eligible declaring class.
 		for ( Class<?> declaringClass : classToFieldIndex.keySet() ) {
-			requireNestmateAccess( declaringClass, AsmBulkAccessor.class, BulkAccessorMetadata.class, AccessorException.class );
+			preflight.checkBulk( declaringClass );
 		}
 
 		final AsmBulkAccessor[] accessors = new AsmBulkAccessor[classToFieldIndex.size()];
 		for ( var entry : classToFieldIndex.entrySet() ) {
-			final AsmBulkAccessor accessor = getOrCreateBulkAccessor( entry.getKey() );
+			final AsmBulkAccessor accessor = getOrCreateBulkAccessor( entry.getKey(), true );
 			accessors[entry.getValue()] = accessor;
 		}
 

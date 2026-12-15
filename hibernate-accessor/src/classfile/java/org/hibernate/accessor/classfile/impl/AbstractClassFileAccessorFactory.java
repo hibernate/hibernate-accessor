@@ -12,7 +12,6 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
-import org.hibernate.accessor.AccessorException;
 import org.hibernate.accessor.AccessorFactory;
 import org.hibernate.accessor.Instantiator;
 import org.hibernate.accessor.MultiValueAccessorGenerationException;
@@ -21,12 +20,11 @@ import org.hibernate.accessor.MultiValueWriter;
 import org.hibernate.accessor.ValueReader;
 import org.hibernate.accessor.ValueWriter;
 import org.hibernate.accessor.classfile.spi.ClassFileBulkAccessor;
-import org.hibernate.accessor.spi.AccessContext;
 import org.hibernate.accessor.spi.AccessorConfiguration;
-import org.hibernate.accessor.spi.BulkAccessorMetadata;
 import org.hibernate.accessor.spi.BytecodeDumper;
 import org.hibernate.accessor.spi.CrossClassLoaderLookupBridge;
 import org.hibernate.accessor.spi.MemberValidation;
+import org.hibernate.accessor.spi.NestmatePreflight;
 
 import org.jboss.logging.Logger;
 
@@ -46,14 +44,14 @@ public abstract class AbstractClassFileAccessorFactory implements AccessorFactor
 	protected final CrossClassLoaderLookupBridge lookupBridge;
 	protected final BytecodeDumper bytecodeDumper;
 	protected final AccessorFactory fallback;
-	private final AccessContext access;
+	protected final NestmatePreflight preflight;
 	private final ClassValue<AtomicReference<WeakReference<ClassFileBulkAccessor>>> cache;
 
 	protected AbstractClassFileAccessorFactory(AccessorConfiguration configuration) {
 		this.callerLookup = configuration.lookup();
 		this.fallback = AccessorFactory.methodHandle( configuration );
-		this.access = configuration.accessContext();
-		this.lookupBridge = new CrossClassLoaderLookupBridge( access, ClassFileBridgeClassGenerator::generate,
+		this.preflight = new NestmatePreflight( configuration.accessContext(), ClassFileBulkAccessor.class );
+		this.lookupBridge = new CrossClassLoaderLookupBridge( configuration.accessContext(), ClassFileBridgeClassGenerator::generate,
 				AccessorFactory.class.getModule() );
 		this.bytecodeDumper = new BytecodeDumper( configuration );
 		this.cache = new ClassValue<>() {
@@ -175,24 +173,9 @@ public abstract class AbstractClassFileAccessorFactory implements AccessorFactor
 		}
 	}
 
-	protected void requireNestmateAccess(Class<?> target, Class<?>... dependencies) {
-		try {
-			ClassLoader loader = target.getClassLoader();
-			for ( Class<?> dependency : dependencies ) {
-				if ( Class.forName( dependency.getName(), false, loader ) != dependency ) {
-					throw new AccessorException( "Incompatible " + dependency.getName() + " in loader of " + target.getName() );
-				}
-			}
-			access.privateLookup( target );
-		}
-		catch (ClassNotFoundException | IllegalAccessException e) {
-			throw new AccessorException( "Cannot define accessor for " + target.getName(), e );
-		}
-	}
-
 	protected MultiValueReader generateDirectReader(Member[] members) {
 		final Class<?> targetClass = members[0].getDeclaringClass();
-		requireNestmateAccess( targetClass, MultiValueReader.class );
+		preflight.check( targetClass, MultiValueReader.class );
 		final byte[] bytecode = ClassFileMultiValueClassGenerator.generateReader( targetClass, members );
 		bytecodeDumper.dump( targetClass.getName().replace( '.', '/' ) + "$$HibernateAccessorMultiReader_" + java.util.UUID.randomUUID(), bytecode );
 		try {
@@ -206,7 +189,7 @@ public abstract class AbstractClassFileAccessorFactory implements AccessorFactor
 
 	protected MultiValueWriter generateDirectWriter(Member[] members) {
 		final Class<?> targetClass = members[0].getDeclaringClass();
-		requireNestmateAccess( targetClass, MultiValueWriter.class );
+		preflight.check( targetClass, MultiValueWriter.class );
 		final byte[] bytecode = ClassFileMultiValueClassGenerator.generateWriter( targetClass, members );
 		bytecodeDumper.dump( targetClass.getName().replace( '.', '/' ) + "$$HibernateAccessorMultiWriter_" + java.util.UUID.randomUUID(), bytecode );
 		try {
@@ -264,6 +247,10 @@ public abstract class AbstractClassFileAccessorFactory implements AccessorFactor
 	 * Used by multi-value accessor generation and by the BULK_SWITCH strategy.
 	 */
 	protected final ClassFileBulkAccessor getOrCreateBulkAccessor(Class<?> declaringClass) {
+		return getOrCreateBulkAccessor( declaringClass, false );
+	}
+
+	private ClassFileBulkAccessor getOrCreateBulkAccessor(Class<?> declaringClass, boolean preflighted) {
 		// A ClassValue entry can outlive its ClassValue until the key's map is cleaned.
 		// Do not attach a library-defined value strongly to a longer-lived entity class:
 		// it would retain the library's loader even after the factory is discarded.
@@ -277,7 +264,9 @@ public abstract class AbstractClassFileAccessorFactory implements AccessorFactor
 			var reference = slot.get();
 			ClassFileBulkAccessor accessor = reference == null ? null : reference.get();
 			if ( accessor == null ) {
-				requireNestmateAccess( declaringClass, ClassFileBulkAccessor.class, BulkAccessorMetadata.class, AccessorException.class );
+				if ( !preflighted ) {
+					preflight.checkBulk( declaringClass );
+				}
 				accessor = ClassFileBulkAccessorBuilder.create( declaringClass, lookupBridge, callerLookup, bytecodeDumper );
 				slot.set( new WeakReference<>( accessor ) );
 			}
@@ -294,12 +283,12 @@ public abstract class AbstractClassFileAccessorFactory implements AccessorFactor
 		// Preflight every declaring class up front so an ineligible superclass does not leave
 		// a partially emitted bulk accessor for an earlier eligible declaring class.
 		for ( Class<?> declaringClass : classToFieldIndex.keySet() ) {
-			requireNestmateAccess( declaringClass, ClassFileBulkAccessor.class, BulkAccessorMetadata.class, AccessorException.class );
+			preflight.checkBulk( declaringClass );
 		}
 
 		final ClassFileBulkAccessor[] accessors = new ClassFileBulkAccessor[classToFieldIndex.size()];
 		for ( var entry : classToFieldIndex.entrySet() ) {
-			final ClassFileBulkAccessor accessor = getOrCreateBulkAccessor( entry.getKey() );
+			final ClassFileBulkAccessor accessor = getOrCreateBulkAccessor( entry.getKey(), true );
 			accessors[entry.getValue()] = accessor;
 		}
 
