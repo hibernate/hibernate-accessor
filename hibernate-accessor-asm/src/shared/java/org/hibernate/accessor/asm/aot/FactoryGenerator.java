@@ -444,6 +444,12 @@ class FactoryGenerator implements Opcodes {
 			constructorDescriptor = "(III)V";
 		}
 		mv.visitMethodInsn( INVOKESPECIAL, implementation, "<init>", constructorDescriptor, false );
+		if ( METHOD_NAME_INSTANTIATOR_INDEX.equals( method ) ) {
+			mv.visitVarInsn( ALOAD, reflectedMemberSlot );
+			mv.visitTypeInsn( CHECKCAST, "java/lang/reflect/Constructor" );
+			mv.visitMethodInsn( INVOKESTATIC, "org/hibernate/accessor/spi/MemberValidation", "validateInstantiator",
+					"(L" + INSTANTIATOR_INTERFACE_INTERNAL + ";Ljava/lang/reflect/Constructor;)L" + INSTANTIATOR_INTERFACE_INTERNAL + ";", false );
+		}
 		mv.visitJumpInsn( GOTO, done );
 		mv.visitLabel( missing );
 		mv.visitInsn( POP );
@@ -644,7 +650,8 @@ class FactoryGenerator implements Opcodes {
 	//         case "example.Model": {
 	//             if (constructor.getDeclaringClass() != Model.class) break;
 	//             int memberIndex = Model.$$__hibernateAccessor_instantiatorIndex(key);
-	//             if (memberIndex >= 0) return new GeneratedInstantiator(0, memberIndex, constructor.getParameterCount());
+	//             if (memberIndex >= 0) return MemberValidation.validateInstantiator(
+	//                     new GeneratedInstantiator(0, memberIndex, constructor.getParameterCount()), constructor);
 	//             break;
 	//         }
 	//     }

@@ -1,5 +1,6 @@
 package org.hibernate.accessor.spi;
 
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Member;
 import java.lang.reflect.Method;
@@ -7,6 +8,7 @@ import java.lang.reflect.Modifier;
 
 import org.hibernate.accessor.AccessorException;
 import org.hibernate.accessor.AccessorFactory;
+import org.hibernate.accessor.Instantiator;
 
 /**
  * Shared validation for {@link Member} arguments passed to
@@ -15,6 +17,21 @@ import org.hibernate.accessor.AccessorFactory;
 public final class MemberValidation {
 
 	private MemberValidation() {
+	}
+
+	/**
+	 * Returns the generated instantiator for a concrete class. For an abstract class,
+	 * reports the failure at {@link Instantiator#create} without executing a JVM
+	 * {@code new} instruction that would throw {@link InstantiationError}.
+	 */
+	public static <T> Instantiator<T> validateInstantiator(Instantiator<T> instantiator, Constructor<T> constructor) {
+		Class<T> type = constructor.getDeclaringClass();
+		if ( Modifier.isAbstract( type.getModifiers() ) ) {
+			return args -> {
+				throw new AccessorException( "Cannot instantiate abstract class " + type.getName() );
+			};
+		}
+		return instantiator;
 	}
 
 	/**
