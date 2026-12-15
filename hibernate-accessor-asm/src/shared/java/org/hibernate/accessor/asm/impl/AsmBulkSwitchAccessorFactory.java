@@ -25,15 +25,15 @@ public class AsmBulkSwitchAccessorFactory extends AbstractAsmAccessorFactory {
 	@Override
 	public <T> Instantiator<T> instantiator(Constructor<T> constructor) {
 		if ( Modifier.isAbstract( constructor.getDeclaringClass().getModifiers() ) ) {
-			return reflectionFallback.instantiator( constructor );
+			return fallback.instantiator( constructor );
 		}
 		try {
 			AsmBulkAccessor accessor = getOrCreateBulkAccessor( constructor.getDeclaringClass() );
 			return new AsmInstantiator<>( accessor, accessor.constructorIndex( constructor ), constructor.getParameterCount() );
 		}
-		catch (RuntimeException e) {
-			getLogger().debugf( e, "Failed to create ASM instantiator for %s, falling back to reflection", constructor.getDeclaringClass() );
-			return reflectionFallback.instantiator( constructor );
+		catch (RuntimeException | LinkageError e) {
+			getLogger().debugf( e, "Failed to create ASM instantiator for %s, using fallback", constructor.getDeclaringClass() );
+			return fallback.instantiator( constructor );
 		}
 	}
 
