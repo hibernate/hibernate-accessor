@@ -2,7 +2,7 @@
 # libs
 byteBuddy = "1.18.17"
 ow2Asm = "9.11.1"
-smallryeClassfile = "27"
+smallryeClassfile = "28"
 jbossLogging = "3.6.3.Final"
 jbossLoggingTool = "3.0.4.Final"
 jmh = "1.37"
