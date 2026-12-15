@@ -45,8 +45,7 @@ public class ClassFilePerMemberAccessorFactory extends AbstractClassFileAccessor
 
 	@Override
 	public <T> Instantiator<T> instantiator(Constructor<T> constructor) {
-		// PER_MEMBER strategy doesn't generate bulk accessors for single-value access,
-		// so we delegate instantiator creation to reflection fallback
+		// PER_MEMBER generates readers and writers only.
 		return fallback.instantiator( constructor );
 	}
 
@@ -72,7 +71,7 @@ public class ClassFilePerMemberAccessorFactory extends AbstractClassFileAccessor
 
 	private ValueReader<?> generatePerMemberReader(Member member) {
 		final Class<?> targetClass = member.getDeclaringClass();
-		requireNestmateAccess( targetClass, ValueReader.class );
+		preflight.check( targetClass, ValueReader.class );
 		final byte[] bytecode = ClassFilePerMemberClassGenerator.generateReader( member );
 		bytecodeDumper.dump( targetClass.getName().replace( '.', '/' ) + "$$HibernateAccessorReader_" + member.getName() + "_" + java.util.UUID.randomUUID(), bytecode );
 		try {
@@ -85,7 +84,7 @@ public class ClassFilePerMemberAccessorFactory extends AbstractClassFileAccessor
 
 	private ValueWriter generatePerMemberWriter(Member member) {
 		final Class<?> targetClass = member.getDeclaringClass();
-		requireNestmateAccess( targetClass, ValueWriter.class );
+		preflight.check( targetClass, ValueWriter.class );
 		final byte[] bytecode = ClassFilePerMemberClassGenerator.generateWriter( member );
 		bytecodeDumper.dump( targetClass.getName().replace( '.', '/' ) + "$$HibernateAccessorWriter_" + member.getName() + "_" + java.util.UUID.randomUUID(), bytecode );
 		try {
