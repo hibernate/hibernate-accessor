@@ -18,7 +18,7 @@ log4j = "2.26.1"
 
 # plugins
 spotless="8.12.0"
-develocity="4.6.1"
+develocity="4.6.2"
 
 [libraries]
 # libs
