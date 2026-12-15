@@ -103,7 +103,7 @@ public final class AsmAotProcessor {
 				public MethodVisitor visitMethod(int access, String method, String descriptor, String signature, String[] exceptions) {
 					Type[] arguments = Type.getArgumentTypes( descriptor );
 					Type result = Type.getReturnType( descriptor );
-					if ( method.equals( "<init>" ) && ( reader.getAccess() & ( Opcodes.ACC_ABSTRACT | Opcodes.ACC_ENUM ) ) == 0 ) {
+					if ( method.equals( "<init>" ) && ( reader.getAccess() & Opcodes.ACC_ENUM ) == 0 ) {
 						List<AotParameterMetadata> parameters = new ArrayList<>();
 						for ( Type argument : arguments )
 							parameters.add( new AotParameterMetadata( "arg", argument.getDescriptor(), primitive( argument ) ) );

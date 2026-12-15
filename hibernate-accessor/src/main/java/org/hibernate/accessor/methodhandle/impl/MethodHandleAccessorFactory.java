@@ -37,6 +37,9 @@ public class MethodHandleAccessorFactory implements AccessorFactory {
 
 	@Override
 	public <T> Instantiator<T> instantiator(Constructor<T> constructor) {
+		if ( Modifier.isAbstract( constructor.getDeclaringClass().getModifiers() ) ) {
+			return reflectionFallback.instantiator( constructor );
+		}
 		int parameterCount = constructor.getParameterCount();
 		try {
 			return new MethodHandleInstantiator<>(

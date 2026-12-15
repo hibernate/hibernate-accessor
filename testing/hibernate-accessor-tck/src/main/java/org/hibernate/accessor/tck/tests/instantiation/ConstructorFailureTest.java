@@ -3,11 +3,15 @@ package org.hibernate.accessor.tck.tests.instantiation;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import org.hibernate.accessor.AccessorException;
 import org.hibernate.accessor.tck.util.TckHelper;
 
 import org.junit.jupiter.api.Test;
 
 public class ConstructorFailureTest {
+	public abstract static class AbstractBean {
+	}
+
 	public static class FailingBean {
 		public static final RuntimeException FAILURE = new IllegalArgumentException( "constructor failure" );
 
@@ -17,9 +21,9 @@ public class ConstructorFailureTest {
 	}
 
 	public static class CheckedFailingBean {
-		public static final Exception FAILURE = new Exception( "checked constructor failure" );
+		public static final InstantiationException FAILURE = new InstantiationException( "checked constructor failure" );
 
-		public CheckedFailingBean() throws Exception {
+		public CheckedFailingBean() throws InstantiationException {
 			throw FAILURE;
 		}
 	}
@@ -33,9 +37,15 @@ public class ConstructorFailureTest {
 	}
 
 	@Test
-	void checkedConstructorFailurePropagatesUnchanged() throws Exception {
+	void abstractClassInstantiationThrowsAccessorException() throws Exception {
+		var instantiator = TckHelper.factory().instantiator( AbstractBean.class.getConstructor() );
+		assertThrows( AccessorException.class, instantiator::create );
+	}
+
+	@Test
+	void instantiationExceptionFromConstructorBodyPropagatesUnchanged() throws Exception {
 		var instantiator = TckHelper.factory().instantiator( CheckedFailingBean.class.getConstructor() );
-		Throwable thrown = assertThrows( Exception.class, instantiator::create );
+		Throwable thrown = assertThrows( InstantiationException.class, instantiator::create );
 		assertSame( CheckedFailingBean.FAILURE, thrown );
 	}
 
