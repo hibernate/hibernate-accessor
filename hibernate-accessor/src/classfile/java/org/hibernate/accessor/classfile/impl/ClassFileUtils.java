@@ -108,6 +108,14 @@ final class ClassFileUtils {
 	}
 
 	static void emitWideningUnbox(CodeBuilder cb, Class<?> type) {
+		emitWideningUnbox( cb, type, false );
+	}
+
+	static void emitConstructorArgument(CodeBuilder cb, Class<?> type) {
+		emitWideningUnbox( cb, type, true );
+	}
+
+	private static void emitWideningUnbox(CodeBuilder cb, Class<?> type, boolean constructorArgument) {
 		List<Class<?>> sources = WIDENING_SOURCES.get( type );
 		if ( sources == null ) {
 			emitUnboxOrCast( cb, type );
@@ -139,8 +147,14 @@ final class ClassFileUtils {
 			cb.labelBinding( skip );
 		}
 
-		cb.pop();
-		emitThrow( cb, "Cannot convert value to primitive type '" + type.getName() + "'" );
+		if ( constructorArgument ) {
+			// Let the JVM distinguish a failed cast from unboxing null.
+			emitUnboxOrCast( cb, type );
+		}
+		else {
+			cb.pop();
+			emitThrow( cb, "Cannot convert value to primitive type '" + type.getName() + "'" );
+		}
 
 		cb.labelBinding( end );
 	}

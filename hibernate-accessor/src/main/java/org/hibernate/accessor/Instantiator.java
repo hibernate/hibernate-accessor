@@ -17,8 +17,10 @@ public interface Instantiator<T> {
 	 * throwable the constructor raised. This behaviour is identical across all accessor strategies.
 	 * Note that a checked exception may therefore be thrown even though it is not declared here.
 	 *
-	 * @param args the constructor arguments
+	 * @param args the constructor arguments, allowing unboxing and primitive widening
 	 * @return a new instance of {@code T}
+	 * @throws NullPointerException if a primitive parameter receives {@code null}
+	 * @throws ClassCastException if a non-null argument cannot be converted to its parameter type
 	 * @throws AccessorException if the argument count does not match the constructor's
 	 *         parameter count or the accessor infrastructure itself fails (as opposed to
 	 * 	       the constructor body throwing, which propagates unchanged)

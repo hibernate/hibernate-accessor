@@ -63,6 +63,14 @@ public final class BytecodeSupport {
 	 * results in a {@code AccessorException} being thrown.
 	 */
 	public static void emitWideningUnbox(MethodVisitor mv, Class<?> type) {
+		emitWideningUnbox( mv, type, false );
+	}
+
+	public static void emitConstructorArgument(MethodVisitor mv, Class<?> type) {
+		emitWideningUnbox( mv, type, true );
+	}
+
+	private static void emitWideningUnbox(MethodVisitor mv, Class<?> type, boolean constructorArgument) {
 		List<Class<?>> sources = WIDENING_SOURCES.get( type );
 		if ( sources == null ) {
 			// boolean, byte, char, or a reference type: nothing widens to it
@@ -97,13 +105,18 @@ public final class BytecodeSupport {
 			mv.visitLabel( skip );
 		}
 
-		// No compatible type: discard the value and throw.
-		mv.visitInsn( Opcodes.POP );
-		mv.visitTypeInsn( Opcodes.NEW, EXCEPTION_INTERNAL );
-		mv.visitInsn( Opcodes.DUP );
-		mv.visitLdcInsn( "Cannot convert value to primitive type '" + type.getName() + "'" );
-		mv.visitMethodInsn( Opcodes.INVOKESPECIAL, EXCEPTION_INTERNAL, "<init>", "(Ljava/lang/String;)V", false );
-		mv.visitInsn( Opcodes.ATHROW );
+		if ( constructorArgument ) {
+			// Let the JVM distinguish a failed cast from unboxing null.
+			emitUnboxOrCast( mv, type );
+		}
+		else {
+			mv.visitInsn( Opcodes.POP );
+			mv.visitTypeInsn( Opcodes.NEW, EXCEPTION_INTERNAL );
+			mv.visitInsn( Opcodes.DUP );
+			mv.visitLdcInsn( "Cannot convert value to primitive type '" + type.getName() + "'" );
+			mv.visitMethodInsn( Opcodes.INVOKESPECIAL, EXCEPTION_INTERNAL, "<init>", "(Ljava/lang/String;)V", false );
+			mv.visitInsn( Opcodes.ATHROW );
+		}
 
 		mv.visitLabel( end );
 	}

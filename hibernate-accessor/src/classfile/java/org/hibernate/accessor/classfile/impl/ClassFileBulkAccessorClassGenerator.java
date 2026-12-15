@@ -192,7 +192,7 @@ final class ClassFileBulkAccessorClassGenerator {
 						cb.aload( 2 );
 						emitIntConstant( cb, j );
 						cb.aaload();
-						emitWideningUnbox( cb, paramTypes[j] );
+						ClassFileUtils.emitConstructorArgument( cb, paramTypes[j] );
 					}
 					cb.invokespecial( targetDesc, CONSTRUCTOR_NAME, constructorTypeDesc( ctor ) );
 					cb.areturn();
