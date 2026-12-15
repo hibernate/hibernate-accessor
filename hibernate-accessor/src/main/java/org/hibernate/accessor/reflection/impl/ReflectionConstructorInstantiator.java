@@ -1,6 +1,5 @@
 package org.hibernate.accessor.reflection.impl;
 
-import java.lang.reflect.Array;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.util.Arrays;
@@ -48,23 +47,7 @@ public class ReflectionConstructorInstantiator<T> implements Instantiator<T> {
 		MemberValidation.validateConstructorArity( args, constructor.getParameterCount() );
 		Class<?>[] types = constructor.getParameterTypes();
 		for ( int i = 0; i < types.length; i++ ) {
-			Class<?> type = types[i];
-			Object value = args[i];
-			if ( !type.isPrimitive() ) {
-				type.cast( value );
-			}
-			else {
-				if ( value == null ) {
-					throw new NullPointerException( "Cannot unbox null as " + type.getName() );
-				}
-				try {
-					// Array.set applies the same unboxing and widening rules as Constructor.newInstance.
-					Array.set( Array.newInstance( type, 1 ), 0, value );
-				}
-				catch (IllegalArgumentException e) {
-					throw new ClassCastException( "Cannot convert " + value.getClass().getName() + " to " + type.getName() );
-				}
-			}
+			ReflectionConversions.checkArgument( types[i], args[i] );
 		}
 	}
 

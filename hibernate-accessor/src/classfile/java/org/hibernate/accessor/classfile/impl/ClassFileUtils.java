@@ -108,14 +108,6 @@ final class ClassFileUtils {
 	}
 
 	static void emitWideningUnbox(CodeBuilder cb, Class<?> type) {
-		emitWideningUnbox( cb, type, false );
-	}
-
-	static void emitConstructorArgument(CodeBuilder cb, Class<?> type) {
-		emitWideningUnbox( cb, type, true );
-	}
-
-	private static void emitWideningUnbox(CodeBuilder cb, Class<?> type, boolean constructorArgument) {
 		List<Class<?>> sources = WIDENING_SOURCES.get( type );
 		if ( sources == null ) {
 			emitUnboxOrCast( cb, type );
@@ -125,14 +117,10 @@ final class ClassFileUtils {
 		BoxingInfo target = BOXING.get( type );
 		Label end = cb.newLabel();
 
-		Label notExact = cb.newLabel();
+		Label unbox = cb.newLabel();
 		cb.dup();
 		cb.instanceOf( target.wrapperDesc );
-		cb.ifeq( notExact );
-		cb.checkcast( target.wrapperDesc );
-		cb.invokevirtual( target.wrapperDesc, target.unboxMethod, target.unboxType );
-		cb.goto_( end );
-		cb.labelBinding( notExact );
+		cb.ifne( unbox );
 
 		for ( Class<?> source : sources ) {
 			BoxingInfo si = BOXING.get( source );
@@ -147,15 +135,9 @@ final class ClassFileUtils {
 			cb.labelBinding( skip );
 		}
 
-		if ( constructorArgument ) {
-			// Let the JVM distinguish a failed cast from unboxing null.
-			emitUnboxOrCast( cb, type );
-		}
-		else {
-			cb.pop();
-			emitThrow( cb, "Cannot convert value to primitive type '" + type.getName() + "'" );
-		}
-
+		// Exact wrappers jump here. Incompatible values fall through to the same cast and unboxing.
+		cb.labelBinding( unbox );
+		emitUnboxOrCast( cb, type );
 		cb.labelBinding( end );
 	}
 
