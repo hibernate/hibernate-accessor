@@ -74,7 +74,7 @@ public abstract class AbstractAsmAccessorFactory implements org.hibernate.access
 		try {
 			return doValueReader( field );
 		}
-		catch (RuntimeException | LinkageError e) {
+		catch (RuntimeException | NoClassDefFoundError | IllegalAccessError e) {
 			LOG.debugf( e, "Failed to create ASM value reader for %s, using fallback", field );
 			return fallback.valueReader( field );
 		}
@@ -88,7 +88,7 @@ public abstract class AbstractAsmAccessorFactory implements org.hibernate.access
 		try {
 			return doValueReader( method );
 		}
-		catch (RuntimeException | LinkageError e) {
+		catch (RuntimeException | NoClassDefFoundError | IllegalAccessError e) {
 			LOG.debugf( e, "Failed to create ASM value reader for %s, using fallback", method );
 			return fallback.valueReader( method );
 		}
@@ -105,7 +105,7 @@ public abstract class AbstractAsmAccessorFactory implements org.hibernate.access
 		try {
 			return doValueWriter( field );
 		}
-		catch (RuntimeException | LinkageError e) {
+		catch (RuntimeException | NoClassDefFoundError | IllegalAccessError e) {
 			LOG.debugf( e, "Failed to create ASM value writer for %s, using fallback", field );
 			return fallback.valueWriter( field );
 		}
@@ -119,7 +119,7 @@ public abstract class AbstractAsmAccessorFactory implements org.hibernate.access
 		try {
 			return doValueWriter( setter );
 		}
-		catch (RuntimeException | LinkageError e) {
+		catch (RuntimeException | NoClassDefFoundError | IllegalAccessError e) {
 			LOG.debugf( e, "Failed to create ASM value writer for %s, using fallback", setter );
 			return fallback.valueWriter( setter );
 		}
@@ -142,7 +142,7 @@ public abstract class AbstractAsmAccessorFactory implements org.hibernate.access
 			}
 			return generateBulkBasedReader( members );
 		}
-		catch (RuntimeException | LinkageError e) {
+		catch (RuntimeException | NoClassDefFoundError | IllegalAccessError e) {
 			LOG.debugf( e, "Failed to create ASM multi-value reader for %s, using fallback", declaringClass );
 			return fallback.multiValueReader( declaringClass, members );
 		}
@@ -170,7 +170,7 @@ public abstract class AbstractAsmAccessorFactory implements org.hibernate.access
 			}
 			return generateBulkBasedWriter( members );
 		}
-		catch (RuntimeException | LinkageError e) {
+		catch (RuntimeException | NoClassDefFoundError | IllegalAccessError e) {
 			LOG.debugf( e, "Failed to create ASM multi-value writer for %s, using fallback", declaringClass );
 			return fallback.multiValueWriter( declaringClass, members );
 		}
