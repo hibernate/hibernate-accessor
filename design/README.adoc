@@ -1,0 +1,49 @@
+= Hibernate Accessor design
+
+Start with the link:architecture.adoc[shared contracts and change impact matrix].
+Follow a request from a reflected member to the code that operates on an object.
+
+* link:runtime-generation/architecture.adoc[Runtime generation] explains where generated classes live, when generation is possible and how fallback works.
+* link:aot/architecture.adoc[Ahead-of-time generation] explains what a build integration supplies, what to package and how generated classes cooperate.
+* link:testing/architecture.adoc[Testing] maps each contract to the runners and evidence that exercise it.
+
+For configuration and usage, see the link:../README.md[project README].
+
+== What to rely on
+
+Each `architecture.adoc` describes the established design in its area.
+The root specification owns cross-cutting rules.
+Area specifications link back to them and cover local responsibilities and exceptions.
+API Javadoc defines the caller contract.
+If code, tests and documented intent disagree, raise the discrepancy before treating any observed difference as a design decision.
+
+_Requirements_ sections are normative for contributors.
+MUST and MUST NOT express constraints, SHOULD describes a preference that can admit a justified exception, and MAY marks an option.
+_Rationale and examples_ explain decisions.
+Separate implementation notes, current limitations and open questions from requirements.
+An example class name, a benchmark result or an unimplemented idea does not create an obligation.
+
+== Developing a change
+
+Keep a substantial proposal next to the relevant architecture under a stable topic name such as `format-versioning.adoc`.
+The name describes the subject. Record the status inside the document and link it from the relevant area.
+Small changes can update the architecture directly.
+
+[cols="1,4",options="header"]
+|===
+|Status |How to use the document
+|Draft |Explore the problem, constraints, alternatives and unresolved questions.
+|Accepted |Use the agreed requirements and verification cases to guide implementation. Identify what still differs from the current architecture.
+|Implemented |Consult the living architecture for current rules. Keep this document for decisions, rejected alternatives and evidence.
+|Superseded |Follow the link to the replacement. Retain the reasons for the change.
+|Rejected |Preserve the reasons the proposal was declined.
+|===
+
+Choose sections that help the reader evaluate the decision.
+Useful topics include scope, non-goals, alternatives, trade-offs, requirements, integration responsibilities and checks that distinguish success from fallback.
+Record why the chosen approach fits and what evidence would justify revisiting it.
+Ask maintainers when the historical reason is missing.
+
+When the implementation lands, reconcile the accepted design with the result, update the affected architecture and tests, then mark the topic implemented.
+Link to the current rules from the historical record.
+Keep detailed rationale in one place and link to it from elsewhere.

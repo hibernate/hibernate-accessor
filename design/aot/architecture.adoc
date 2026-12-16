@@ -1,0 +1,164 @@
+= Ahead-of-time generation
+:sectnums:
+:gen: ../../hibernate-accessor-asm/src/shared/java/org/hibernate/accessor/asm/aot
+
+The build integration selects members. The generator emits code from descriptors.
+At runtime the factory binds a reflected member to two integer indexes.
+The returned accessor can then operate on instances without repeating member discovery.
+See the link:../../README.md#ahead-of-time-aot-generation[usage guide] for entry points.
+
+[[registration]]
+== Registration and enhancement
+
+=== Requirements
+
+Register each declaring binary name once and preserve the order across all application-level outputs.
+link:{gen}/AsmAotGenerator.java[generateClasses] and its Byte Buddy equivalent accept one ordered list of link:{gen}/AotRegistration.java[AotRegistration] entries.
+Use this combined API whenever the list includes a public dispatcher.
+For transformed hosts alone, integrations MAY emit the factory, shared implementations and bridges separately.
+Coordinate generated names with the deployment's existing classes.
+
+* For `AotTypeMetadata`, the integration MUST resolve selected members against the final enhanced shape and arrange host transformation. The host can access its own private members. Injected public methods expose selected operations, so registration is trusted.
+* For link:{gen}/AotPublicDispatcherRegistration.java[AotPublicDispatcherRegistration], the integration MUST supply declared public instance members accessible to the dispatcher. Writable fields must be non-final. Constructors must belong to concrete classes. Ensure the actual target, member descriptors, interface flag, signature types and module access agree with the registration.
+* Generation MUST work without loading the registered types. The integration owns discovery, class definition, module permissions and lifecycle.
+
+=== Rationale and examples
+
+The individual factory and implementation emitters take transformed-host metadata only.
+The combined generator also reserves output names, assigns a free name to each public dispatcher and passes the resulting owners to both the factory and shared implementations.
+
+A descriptor can be supplied before an application class is loadable by the build tool.
+The public registration cross-checks metadata such as owner, arity, return descriptor and primitive flags.
+It cannot prove that the deployed member exists, is public or has the claimed modifiers.
+Stale metadata can cause linkage failures even with a fallback installed.
+
+For transformed hosts, link:{gen}/AotHostClassVisitor.java[the host visitor] can remove `final` from selected ordinary field writers and rejects record-field writers.
+The lower-level `emitHostMethods` only emits methods. Its caller must already have made the fields writable.
+
+[[placement]]
+== Placement and ownership
+
+=== Requirements
+
+Keep the class declaring the reflected member distinct from the owner of the generated static dispatch methods.
+link:{gen}/DispatchTarget.java[DispatchTarget] carries both identities.
+
+[cols="2,2,3",options="header"]
+|===
+|Registration |Dispatch owner |Placement and responsibility
+|Public transformed host
+|Host
+|Inject lookup and dispatch into the host. The generated implementation needs access to those entry points.
+|Non-public transformed host
+|Public forwarding bridge
+|Package the bridge in the host's runtime package and loader. It exposes the host identity and forwards to injected methods.
+|Untransformed public type
+|Public dispatcher
+|Package it with the factory. It performs the member operation directly under ordinary loader visibility, module reads and exports.
+|===
+
+Deploy the generated factory, shared reader, writer and instantiator together with their public dispatchers.
+The generated path MUST run with the JDK, core and its runtime dependencies, and the registered application types, without ASM, Byte Buddy or the generators.
+
+=== Compatibility with core
+
+The generated factory calls `MemberValidation` in core to validate field and method shape and to check instantiators.
+The shared instantiator calls `validateConstructorArity` during invocation.
+Changing these SPI signatures can break already generated classes even when every lookup key still matches.
+
+New classes target Java 17. Transforming a host preserves its original class file version.
+The JVM version in link:{gen}/GeneratorConstants.java[GeneratorConstants] says nothing about agreement on the dispatch protocol.
+
+[[visibility]]
+== Classloader visibility
+
+=== Requirements
+
+Check each symbolic reference from the defining loader and module of the class that contains it.
+This includes method descriptors, casts, class literals, helper calls and exception paths.
+Visibility in one direction does not imply visibility in the other.
+
+* Injected host code MUST be able to run with the types available to the entity. Keep lookup, member access and conversions local. Do not introduce dependencies on Hibernate Accessor core, logging, application-specific factories, shared implementations or creation hooks.
+* The host-side bridge can reference its non-public host directly. Keep that type out of the bridge's public signatures. Forward indexes and values using JDK types such as `int`, `Object` and `Object[]`, and expose identity as `Class`.
+* The factory and shared implementations MUST be able to resolve core and the public entry points they call. Use the bridge for a non-public host, including its identity check. Construct accessors and report library diagnostics on the factory side. Access to core goes through accessible API or SPI entry points.
+* A factory-side public dispatcher also needs direct access to the declaring type and the signature types used by its bytecode. A reflected member supplied by the caller does not establish that visibility.
+
+=== Rationale and examples
+
+Consider two applications with different child loaders sharing a parent-loaded entity.
+Both children can resolve the entity. The parent cannot resolve either child's generated reader.
+A reference to that reader in the entity's injected method could fail at linkage even when the child initiated the call.
+link:https://github.com/hibernate/hibernate-accessor/pull/61[PR #61] moved construction into the factory and removed the reverse dependency.
+The entity returns a local member index. Each child combines it with its own registration index and constructs its own reader.
+
+If the application loader cannot resolve the host or its bridge either, direct dispatch requires a different deployment arrangement.
+A module read edge alone cannot supply a missing class.
+Runtime generation faces a different constraint because its nestmate implements a library interface in the target loader.
+See link:../runtime-generation/architecture.adoc[runtime preflight and fallback].
+
+A public dispatcher can invoke `String(char[])` without transforming `String` or opening `java.lang`.
+It has the same public access available to factory-side code.
+Inlining all public calls into the shared implementations would enlarge the outer switches and add a separate emission path.
+A dedicated dispatcher adds one class per public registration but reuses link:{gen}/HostEmitter.java[member emission], including conversion and chunking.
+For a public interface such as `CharSequence` the dispatcher is a class, while the actual receiver call still uses interface invocation.
+
+[[keys]]
+== Lookup and binding
+
+=== Requirements
+
+. Initialize the factory through `create()` or `create(AccessorFactory)` according to the generated mode. The first successful singleton initialization fixes the fallback. Later calls cannot replace it.
+. At acquisition, validate field or method shape. Use the declaring binary name to select a candidate. Check the actual declaring `Class` by identity before accepting a lookup. A bridge supplies the identity of a non-public host.
+. link:{gen}/FactoryGenerator.java[Factory key construction] and the target's lookup table MUST agree on the following encoding. Field and method readers, field and method writers, and constructors have separate lookup entry points.
+. The generated `Index` methods, such as `$$__hibernateAccessor_fieldReaderIndex`, take a string and return a member index. A miss returns `-1` and zero is a valid hit. On a hit the factory constructs the shared implementation with the registration's class index and returned member index. The instantiator also retains parameter count.
+. Unknown types, foreign same-name classes and absent keys delegate the original reflected object to the configured fallback or throw `UnsupportedOperationException` in strict mode. Invalid request shapes and exceptions from user code MUST NOT be treated as misses.
+
+[cols="1,3,2",options="header"]
+|===
+|Member |Key |Example
+|Field |Name, literal dot and JVM field descriptor |`age.I`
+|Method |Name and full JVM method descriptor including return type |`getAge()I`
+|Constructor |JVM constructor descriptor |`([C)V`
+|===
+
+=== Rationale and examples
+
+A class file can contain both `value.I` and `value.Ljava/lang/String;` on the same declaring class.
+Class identity alone cannot disambiguate them. A name-only lookup could return the integer accessor for an unregistered string field.
+link:https://github.com/hibernate/hibernate-accessor/pull/77[PR #77] changed both sides of the lookup while retaining the same `(String)int` method signature.
+Mixed generations can therefore link successfully yet treat a registered member as missing.
+
+== Invocation and reproducibility
+
+=== Requirements
+
+The factory and link:{gen}/SingleImplGenerator.java[shared implementations] MUST use the same registration order.
+At invocation the shared implementation selects the dispatch owner by class index.
+The owner selects the member by its local index. Keep sorted reader, writer and constructor tables consistent with their lookup methods across every chunk.
+Field and method lookups share the index sequence for a given operation.
+For example, if the first reader is a field and the second is a method, the method lookup must return one even though it is the first method.
+Preserve the link:../architecture.adoc[core conversion and invocation contract].
+
+Transformed hosts MUST remain independent of application class indexes and generated implementation names.
+With identical host bytes, selected members and generator settings, adding, removing or reordering unrelated registrations must leave transformed host bytes unchanged.
+
+=== Rationale and examples
+
+Inserting another entity first changes the class index in the link:#visibility[child application's factory] without requiring a new transformation of the shared entity.
+Both `hostVisitor` and `emitHostMethods` operate without an application class index.
+
+Type dispatch, member dispatch and string lookup have separate link:{gen}/AotChunkSizes.java[size budgets].
+Constructor conversions grow with arity and a single string hash bucket can contain many keys.
+Splitting must retain original indexes even in these cases.
+See the link:../../performance/benchmark-aot/README.md[dispatch benchmarks] before changing tuning.
+
+== Current limitations
+
+Regenerate cooperating artifacts together when the protocol changes.
+There is currently no explicit compatibility check against core or between generated pieces.
+Matching formats alone would also be insufficient to establish consistent application registration order.
+
+The configured fallback handles missing registrations for supported operations.
+Multi-value generation is unsupported as a whole, so both multi-value factory methods throw `MultiValueAccessorGenerationException` even with fallback enabled.
+This signals to the caller that it can switch to per-property access.
+The Quarkus ORM wrapper described in link:{gen}/FactoryGenerator.java[FactoryGenerator] returns a nullable result at its own boundary without calling these methods.
