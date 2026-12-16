@@ -1,10 +1,5 @@
 plugins {
-    id "testing"
+    id "tck-runner"
 }
 
 description = "TCK runner for lambda-based accessor implementation"
-
-dependencies {
-    testImplementation project( ":hibernate-accessor-tck" )
-    testImplementation libs.test.junitPlatformSuiteEngine
-}

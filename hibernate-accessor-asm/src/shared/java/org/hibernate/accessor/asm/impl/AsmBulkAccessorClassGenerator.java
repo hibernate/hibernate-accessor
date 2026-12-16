@@ -11,6 +11,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 
 import org.hibernate.accessor.asm.spi.AsmBulkAccessor;
+import org.hibernate.accessor.spi.BulkAccessorMembers;
 import org.hibernate.accessor.spi.BulkAccessorMetadata;
 
 import org.objectweb.asm.ClassWriter;
@@ -26,7 +27,7 @@ final class AsmBulkAccessorClassGenerator implements Opcodes {
 	private static final String METADATA_DESCRIPTOR = Type.getDescriptor( BulkAccessorMetadata.class );
 	private static final String EXCEPTION_INTERNAL = "org/hibernate/accessor/AccessorException";
 
-	static byte[] generate(Class<?> targetClass, Field[] fields, Method[] getterMethods, Method[] setterMethods, Constructor<?>[] constructors) {
+	static byte[] generate(Class<?> targetClass, BulkAccessorMembers members) {
 		String targetInternal = Type.getInternalName( targetClass );
 		boolean isInterface = targetClass.isInterface();
 		String generatedName = targetInternal + "$$HibernateAccessor";
@@ -47,11 +48,11 @@ final class AsmBulkAccessorClassGenerator implements Opcodes {
 		metadataGetter.visitInsn( ARETURN );
 		metadataGetter.visitMaxs( 0, 0 );
 		metadataGetter.visitEnd();
-		generateReadByField( cw, targetInternal, fields );
-		generateWriteByField( cw, targetInternal, fields );
-		generateReadByMethod( cw, targetInternal, isInterface, getterMethods );
-		generateWriteByMethod( cw, targetInternal, isInterface, setterMethods );
-		generateNewInstance( cw, targetInternal, constructors );
+		generateReadByField( cw, targetInternal, members.fields() );
+		generateWriteByField( cw, targetInternal, members.fields() );
+		generateReadByMethod( cw, targetInternal, isInterface, members.getterMethods() );
+		generateWriteByMethod( cw, targetInternal, isInterface, members.setterMethods() );
+		generateNewInstance( cw, targetInternal, members.constructors() );
 
 		cw.visitEnd();
 		return cw.toByteArray();

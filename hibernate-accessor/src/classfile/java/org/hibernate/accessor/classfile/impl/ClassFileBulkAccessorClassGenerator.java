@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.hibernate.accessor.classfile.spi.ClassFileBulkAccessor;
+import org.hibernate.accessor.spi.BulkAccessorMembers;
 import org.hibernate.accessor.spi.BulkAccessorMetadata;
 
 import io.smallrye.classfile.ClassFile;
@@ -38,7 +39,7 @@ final class ClassFileBulkAccessorClassGenerator {
 	private static final MethodTypeDesc MTD_NEW_INSTANCE = MethodTypeDesc.of( ConstantDescs.CD_Object, ConstantDescs.CD_int, ConstantDescs.CD_Object.arrayType() );
 	private static final MethodTypeDesc MTD_VOID_INIT = methodTypeDesc( ConstantDescs.CD_void );
 
-	static byte[] generate(Class<?> targetClass, Field[] fields, Method[] getterMethods, Method[] setterMethods, Constructor<?>[] constructors) {
+	static byte[] generate(Class<?> targetClass, BulkAccessorMembers members) {
 		ClassDesc targetDesc = classDesc( targetClass );
 		boolean isInterface = targetClass.isInterface();
 		String generatedInternalName = targetClass.getName().replace( '.', '/' ) + "$$HibernateAccessor";
@@ -58,11 +59,11 @@ final class ClassFileBulkAccessorClassGenerator {
 				cb.getfield( generatedDesc, "metadata", CD_METADATA );
 				cb.areturn();
 			} ) );
-			generateReadByField( clb, targetDesc, fields );
-			generateWriteByField( clb, targetDesc, fields );
-			generateReadByMethod( clb, targetDesc, isInterface, getterMethods );
-			generateWriteByMethod( clb, targetDesc, isInterface, setterMethods );
-			generateNewInstance( clb, targetDesc, constructors );
+			generateReadByField( clb, targetDesc, members.fields() );
+			generateWriteByField( clb, targetDesc, members.fields() );
+			generateReadByMethod( clb, targetDesc, isInterface, members.getterMethods() );
+			generateWriteByMethod( clb, targetDesc, isInterface, members.setterMethods() );
+			generateNewInstance( clb, targetDesc, members.constructors() );
 		} );
 	}
 

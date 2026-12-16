@@ -11,3 +11,26 @@ dependencies {
     api libs.test.junitJupiterParams
     api libs.test.assertjCore
 }
+
+sourceSets {
+    jdk25 {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+    }
+}
+
+tasks.named( "compileJdk25Java" ) {
+    javaCompiler = javaToolchains.compilerFor {
+        languageVersion = JavaLanguageVersion.of( 25 )
+    }
+    options.release = 25
+}
+
+configurations {
+    jdk25Tests {
+        canBeResolved = false
+    }
+}
+
+artifacts {
+    jdk25Tests tasks.named( "compileJdk25Java" ).flatMap { it.destinationDirectory }
+}

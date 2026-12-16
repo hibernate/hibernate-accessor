@@ -4,7 +4,9 @@ import java.lang.invoke.MethodType;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.HashMap;
 import java.util.Map;
+import java.util.function.Function;
 
 import org.hibernate.accessor.AccessorException;
 
@@ -21,8 +23,26 @@ public record BulkAccessorMetadata( Map<String, Integer> fieldIndices,
 		constructorIndices = Map.copyOf( constructorIndices );
 	}
 
+	/** Index the members in the same order as the generated bulk accessor's switch cases. */
+	public static BulkAccessorMetadata from(BulkAccessorMembers members) {
+		return new BulkAccessorMetadata(
+				indices( members.fields(), BulkAccessorMetadata::fieldKey ),
+				indices( members.getterMethods(), BulkAccessorMetadata::methodKey ),
+				indices( members.setterMethods(), BulkAccessorMetadata::methodKey ),
+				indices( members.constructors(), BulkAccessorMetadata::constructorDescriptor )
+		);
+	}
+
+	private static <T> Map<String, Integer> indices(T[] members, Function<T, String> key) {
+		Map<String, Integer> indices = new HashMap<>();
+		for ( int i = 0; i < members.length; i++ ) {
+			indices.put( key.apply( members[i] ), i );
+		}
+		return indices;
+	}
+
 	public int fieldIndex(Field field) {
-		Integer index = fieldIndices.get( field.getName() );
+		Integer index = fieldIndices.get( fieldKey( field ) );
 		if ( index == null ) {
 			throw new AccessorException( "Unknown field: " + field );
 		}
@@ -52,6 +72,11 @@ public record BulkAccessorMetadata( Map<String, Integer> fieldIndices,
 			throw new AccessorException( "Unknown constructor: " + constructor );
 		}
 		return index;
+	}
+
+	/** Combines the field name and JVM descriptor using a dot, which cannot occur in either. */
+	public static String fieldKey(Field field) {
+		return field.getName() + "." + field.getType().descriptorString();
 	}
 
 	private static String methodKey(Method method) {
