@@ -41,6 +41,9 @@ class BridgeGenerator implements Opcodes {
 		cw.visit( GENERATED_CLASS_VERSION, ACC_PUBLIC | ACC_SUPER | ACC_SYNTHETIC, bridgeName,
 				null, "java/lang/Object", null );
 
+		// Report the actual host's version, even if the bridge was regenerated separately.
+		generateForward( cw, GeneratorConstants.METHOD_NAME_DISPATCH_VERSION, GeneratorConstants.DISPATCH_VERSION_DESCRIPTOR,
+				hostName, hostIsInterface );
 		generateForward( cw, PREFIX_READ_METHOD, "(ILjava/lang/Object;)Ljava/lang/Object;", hostName, hostIsInterface );
 		generateForward( cw, PREFIX_WRITE_METHOD, "(ILjava/lang/Object;Ljava/lang/Object;)V", hostName, hostIsInterface );
 		generateForward( cw, PREFIX_CREATE_METHOD, "(I[Ljava/lang/Object;)Ljava/lang/Object;", hostName, hostIsInterface );

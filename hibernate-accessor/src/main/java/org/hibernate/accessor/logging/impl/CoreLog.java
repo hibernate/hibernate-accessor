@@ -6,6 +6,7 @@ import java.lang.reflect.Member;
 import java.util.Locale;
 
 import org.hibernate.accessor.AccessorException;
+import org.hibernate.accessor.IncompatibleAotFormatException;
 
 import org.jboss.logging.Logger;
 import org.jboss.logging.annotations.Cause;
@@ -38,5 +39,20 @@ public interface CoreLog {
 			value = "Exception while creating '%1$s': %2$s.")
 	AccessorException errorCreatingHandle(Member handle,
 			@Cause Throwable cause, String causeMessage);
+
+	@Message(id = 4,
+			value = "Incompatible AOT runtime API for factory '%1$s'. Generated code requires version %2$d. "
+					+ "The runtime supports %3$d through %4$d. Regenerate all AOT artifacts with a compatible generator.")
+	IncompatibleAotFormatException incompatibleAotRuntime(String factory, int version, int minimum, int maximum);
+
+	@Message(id = 5,
+			value = "Incompatible AOT dispatch format for '%1$s'. The target reports version %2$d. "
+					+ "The factory supports %3$d through %4$d. Regenerate all AOT artifacts with a compatible generator.")
+	IncompatibleAotFormatException incompatibleAotDispatch(String type, int version, int minimum, int maximum);
+
+	@Message(id = 6,
+			value = "AOT dispatch marker for '%1$s' belongs to a different declaring class. "
+					+ "The factory supports %2$d through %3$d. Regenerate all AOT artifacts with a compatible generator.")
+	IncompatibleAotFormatException aotDeclaringClassMismatch(String type, int minimum, int maximum);
 
 }

@@ -166,11 +166,11 @@ class AsmAotClassLoaderTest implements Opcodes {
 		Object get() throws Exception;
 	}
 
-	private static ClassLoader loader(Map<String, byte[]> classes) {
+	static ClassLoader loader(Map<String, byte[]> classes) {
 		return loader( classes, AsmAotClassLoaderTest.class.getClassLoader() );
 	}
 
-	private static ClassLoader loader(Map<String, byte[]> classes, ClassLoader parent) {
+	static ClassLoader loader(Map<String, byte[]> classes, ClassLoader parent) {
 		return new ClassLoader( parent ) {
 			@Override
 			protected Class<?> findClass(String name) throws ClassNotFoundException {
@@ -183,7 +183,7 @@ class AsmAotClassLoaderTest implements Opcodes {
 		};
 	}
 
-	private static Map<String, byte[]> generate(int chunkSize, boolean withFallback) {
+	static Map<String, byte[]> generate(int chunkSize, boolean withFallback) {
 		var names = new GenerationNames( "generated.Factory", "generated.Reader", "generated.Writer",
 				"generated.Instantiator" );
 		var generator = new AsmAotGenerator( names,

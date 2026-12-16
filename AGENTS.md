@@ -5,9 +5,16 @@ Read the specification for each area your change affects and any accepted design
 
 - For API or behaviour changes, trace acquisition and invocation separately across the applicable factories. Check [shared contracts](design/architecture.adoc) before treating an implementation difference as intentional.
 - For [runtime generation](design/runtime-generation/architecture.adoc), compare both strategies in the shared ASM sources and the independent ClassFile implementation. Review dependencies introduced by emitted instructions, including failure paths.
-- For [AOT](design/aot/architecture.adoc), trace a registration through generation, packaging, lookup and invocation. Check [classloader visibility](design/aot/architecture.adoc#visibility) for every new reference and review compatibility both with core and between separately generated pieces.
+- For [AOT](design/aot/architecture.adoc), trace a registration through generation, packaging, lookup and invocation. Check [classloader visibility](design/aot/architecture.adoc#visibility) for every new reference.
 - Follow the [exception and logging conventions](design/architecture.adoc#diagnostics) for new diagnostics.
 - Use the [testing guide](design/testing/architecture.adoc) to select runners and regression coverage. Verify which path ran when fallback could mask a failure.
+
+## Review AOT compatibility
+
+When changing AOT generation or a core contract used by generated code, follow the [format compatibility rules](design/aot/architecture.adoc#compatibility).
+
+1. During planning, assess the runtime API and dispatch protocol independently. State which versions or supported ranges should change and why, including when neither needs a change. If a bump or range change may be needed, agree on it with the maintainer before implementation.
+2. After implementation, compare the emitted code and core contracts with the previous behaviour. Verify both decisions against the actual changes, including any decision to keep versions and ranges unchanged. If the impact differs from the plan, revisit it with the maintainer before finalizing.
 
 ## Edit the source of truth
 

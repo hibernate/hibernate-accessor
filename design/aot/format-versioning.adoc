@@ -1,12 +1,12 @@
 = Checking AOT generated code compatibility
 :sectnums:
 
-Status:: Draft
+Status:: Implemented
 Scope:: Internal design for the ASM and Byte Buddy AOT generators and the core runtime
-Current behaviour:: link:architecture.adoc[AOT architecture]
+Current behaviour:: link:architecture.adoc#compatibility[AOT architecture]
 
 The agreed baseline for both contracts is Hibernate Accessor 0.2.
-No checks described here have been implemented.
+This record preserves the decisions and verification cases behind the current requirements.
 
 == Problem
 
@@ -91,9 +91,9 @@ A given accessor is typically acquired only a few times.
 A direct comparison at acquisition avoids another cache with concurrency and classloader lifetime concerns.
 Once bound, an accessor continues to dispatch using its existing integer indexes.
 
-== Proposed implementation
+== Implementation
 
-Keep the runtime check in a small core entry point such as `org.hibernate.accessor.spi.AotCompatibility.verifyRuntime(Class<?> factory, int generatedVersion)`.
+The runtime check uses `org.hibernate.accessor.spi.AotCompatibility.verifyRuntime(Class<?> factory, int generatedVersion)`.
 The generated factory supplies its class literal and a literal version.
 The runtime owns the range and the failure message.
 Ensure the check cannot be bypassed by inlining a compile-time constant from the generator's copy of core.
@@ -120,16 +120,14 @@ See link:architecture.adoc#visibility[classloader visibility].
 
 === Diagnostics
 
-Use a dedicated compatibility exception in core, provisionally `IncompatibleAotFormatException` extending `AccessorException`.
+Core reports failures through `IncompatibleAotFormatException` extending `AccessorException`.
 Include the contract, factory or affected declaring type, observed version or declaring-class mismatch, accepted range and regeneration guidance.
 Use the link:../architecture.adoc#diagnostics[core logging conventions] to construct the exception.
 For example, a future dispatch mismatch could report the following.
 
 ----
-Incompatible Hibernate Accessor AOT dispatch format for com.example.Person.
-The host reports version 1. The generated factory accepts versions 2 through 3.
-Regenerate the transformed hosts, bridges, dispatchers and application accessors
-with a generator compatible with the deployed Hibernate Accessor runtime.
+Incompatible AOT dispatch format for 'com.example.Person'. The target reports version 1.
+The factory supports 2 through 3. Regenerate all AOT artifacts with a compatible generator.
 ----
 
 Do not stamp the generator release into transformed hosts.
