@@ -1,0 +1,21 @@
+plugins {
+	id "testing"
+}
+
+configurations {
+	jdk25Tests {
+		canBeConsumed = false
+	}
+}
+
+dependencies {
+	testImplementation project( ":hibernate-accessor-tck" )
+	testImplementation libs.test.junitPlatformSuiteEngine
+	jdk25Tests project( path: ":hibernate-accessor-tck", configuration: "jdk25Tests" )
+}
+
+// Keep newer class files off older test JVMs' classpaths during JUnit discovery.
+def launcher = tasks.named( "test", Test ).get().javaLauncher
+sourceSets.test.runtimeClasspath += files( launcher.map {
+	it.metadata.languageVersion.asInt() >= 25 ? configurations.jdk25Tests : []
+} )

@@ -1,13 +1,11 @@
 plugins {
-    id "testing"
+    id "tck-runner"
 }
 
 description = "TCK runner for ByteBuddy-based accessor implementation"
 
 dependencies {
-    testImplementation project( ":hibernate-accessor-tck" )
     testImplementation project( ":hibernate-accessor-bytebuddy" )
-    testImplementation libs.test.junitPlatformSuiteEngine
 }
 
 // The default `test` task exercises the BULK_SWITCH generation strategy (the factory default).

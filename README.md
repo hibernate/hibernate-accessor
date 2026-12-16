@@ -351,7 +351,11 @@ is on the test classpath: the original TCK JAR is a build input, never a runtime
 JUnit discovers tests directly from the prepared directory, using a normal service provider for
 the generated factory. Tests requiring bulk access carry `@Tag("multi-accessor")`; tests requiring
 runtime class definition or classloader lifecycles carry `@Tag("runtime-class-definition")`.
-The AOT runners exclude both tags. New untagged TCK tests run automatically.
+The AOT runners exclude both tags. New untagged tests in the shared TCK's `src/main/java` run automatically.
+
+Put runtime tests that require JDK 25 APIs in `testing/hibernate-accessor-tck/src/jdk25/java`.
+The runtime runners add these classes to the test classpath only when the selected test JVM is
+JDK 25 or later. They stay out of the TCK JAR used for AOT preparation.
 
 The dedicated modules also test string-hash collisions, large dispatch tables and a standalone
 JVM with generator dependencies absent. Run both backends with:
