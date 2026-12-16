@@ -1,0 +1,194 @@
+= Checking AOT generated code compatibility
+:sectnums:
+
+Status:: Draft
+Scope:: Internal design for the ASM and Byte Buddy AOT generators and the core runtime
+Current behaviour:: link:architecture.adoc[AOT architecture]
+
+The agreed baseline for both contracts is Hibernate Accessor 0.2.
+No checks described here have been implemented.
+
+== Problem
+
+A transformed entity in a parent classloader can outlive several application builds.
+Consider the link:architecture.adoc#keys[field key change in PR #77].
+An older host expects `age`. A regenerated factory submits `age.I`.
+The lookup still has the same JVM descriptor, so it can return a plausible miss.
+A configured fallback can hide the mismatch entirely.
+
+There is a second failure mode even when all generated pieces agree.
+If a generated instantiator calls a validation method that the deployed core no longer provides, a linkage error may first surface when a constructor is invoked.
+
+In both cases the useful outcome for the integrator is a diagnostic identifying what disagrees and what to regenerate.
+The checks apply to generated code used through the generated factory.
+They do not establish a public support window across library releases.
+
+== Two independent contracts
+
+=== Requirements
+
+[cols="2,3,3",options="header"]
+|===
+|Contract |Who supplies the version |Who owns the inclusive supported range
+|Runtime API
+|The factory embeds the runtime contract required by the generated application code.
+|The deployed core knows which generated callers it supports.
+|Dispatch
+|The transformed host or generated public dispatcher reports its protocol. A host-side bridge forwards the host's value.
+|The generated factory knows which target protocols its lookup and shared implementations understand.
+|===
+
+Start each contract at integer version 1 with an accepted range of 1 through 1.
+Check `minimum ≤ version ≤ maximum` independently for each contract.
+Embed the producer's version at generation time. Reading the deployed core's current value as the producer version would make the comparison meaningless.
+Unversioned artifacts are incompatible.
+
+Both AOT backends MUST follow the same rules.
+Keep the version values and bump guidance beside their owning Java constants once implemented.
+Keep these values independent of the library release, ASM API and JVM class file version.
+
+=== Rationale and examples
+
+A new core could preserve both old and new validation entry points.
+It could then accept runtime API versions 1 and 2 while an older core accepts only 1.
+This would leave dispatch compatibility unchanged.
+By contrast, widening the dispatch range requires a factory that can actually use each accepted protocol.
+Installing a newer core cannot teach an existing factory to construct a different field key.
+
+[cols="3,3",options="header"]
+|===
+|Change |Review
+|New required core helper, incompatible SPI signature or semantic change
+|Runtime API. Preserve the verification entry point itself across supported versions.
+|New lookup encoding, injected method descriptor, index semantics or dispatch calling convention
+|Dispatch. Check matching changes in the factory, bridges and shared implementations.
+|Change affects both boundaries
+|Evaluate each version independently. Test the supported combinations.
+|Chunk tuning or equivalent bytecode optimization
+|No bump if both contracts remain intact.
+|===
+
+Only widen a range after verifying every intervening version.
+The first implementation needs no adapter for legacy keys.
+
+== When to check
+
+=== Requirements
+
+. During construction of the generated factory, check the embedded runtime API version through a stable core SPI before publishing the singleton. Cover both `create()` and `create(AccessorFactory)`. Failed construction MUST leave the singleton unpublished.
+. During accessor acquisition, preserve existing shape validation and declaring-class identity checks. An unknown type or a foreign same-name class follows the existing miss policy.
+. For a registered class with matching identity, read the dispatch marker before looking up the member index. Check it on each acquisition, including field and method readers and writers and constructors. A mismatch MUST fail even when the requested member itself is unregistered.
+. Only a compatible target can return a normal member miss. Neither compatibility failure may delegate to the configured fallback.
+. Do not iterate over registrations at factory construction, cache compatibility results, or add compatibility work to reader `get`, writer `set` or instantiator `create`.
+
+=== Rationale and examples
+
+The factory constructor runs before the existing singleton publication point.
+It avoids a static initializer failure that could leave the factory class unusable.
+The runtime check needs only the factory's contract and core. An eager dispatch check could initialize otherwise unused application classes.
+
+A given accessor is typically acquired only a few times.
+A direct comparison at acquisition avoids another cache with concurrency and classloader lifetime concerns.
+Once bound, an accessor continues to dispatch using its existing integer indexes.
+
+== Proposed implementation
+
+Keep the runtime check in a small core entry point such as `org.hibernate.accessor.spi.AotCompatibility.verifyRuntime(Class<?> factory, int generatedVersion)`.
+The generated factory supplies its class literal and a literal version.
+The runtime owns the range and the failure message.
+Ensure the check cannot be bypassed by inlining a compile-time constant from the generator's copy of core.
+
+Emit a public static synthetic marker with the same name and JVM descriptor on transformed classes, transformed interfaces, host-side bridges and public dispatchers.
+The factory passes the reflected member's declaring class after the existing identity check.
+For example, the marker for `Person` in dispatch format 1 has this shape.
+
+[source,java]
+----
+public static int $$__hibernateAccessor_dispatchVersion(Class<?> declaringClass) {
+    return declaringClass == Person.class ? 1 : 0;
+}
+----
+
+A public dispatcher compares against the registered declaring type, even though the marker lives on the dispatcher.
+A bridge for a non-public host MUST forward the argument unchanged to the host and return its result.
+This keeps the host type out of the bridge signature and prevents a new bridge from hiding a stale host.
+
+Reserve zero for a declaring-class mismatch. It MUST remain outside every supported dispatch range.
+The generated factory checks the result before lookup and reports failures through core.
+Keep the marker free of dependencies on core, logging, generated application classes and registration indexes.
+See link:architecture.adoc#visibility[classloader visibility].
+
+=== Diagnostics
+
+Use a dedicated compatibility exception in core, provisionally `IncompatibleAotFormatException` extending `AccessorException`.
+Include the contract, factory or affected declaring type, observed version or declaring-class mismatch, accepted range and regeneration guidance.
+Use the link:../architecture.adoc#diagnostics[core logging conventions] to construct the exception.
+For example, a future dispatch mismatch could report the following.
+
+----
+Incompatible Hibernate Accessor AOT dispatch format for com.example.Person.
+The host reports version 1. The generated factory accepts versions 2 through 3.
+Regenerate the transformed hosts, bridges, dispatchers and application accessors
+with a generator compatible with the deployed Hibernate Accessor runtime.
+----
+
+Do not stamp the generator release into transformed hosts.
+Equivalent generators should be able to produce identical bytes.
+
+== Design decisions
+
+=== Inherited static markers
+
+Suppose `Employee` extends `Person` and a generator regression omits the marker on `Employee`.
+A static call through `Employee` can resolve to the marker declared by `Person`.
+A no-argument marker could silently report a supported version.
+Passing `Employee.class` makes the inherited marker return zero and stops acquisition before lookup or fallback.
+For a member genuinely declared by `Person`, the factory passes `Person.class` even if the eventual receiver is an employee.
+
+The factory already has the declaring class. Passing it keeps the marker signature uniform and needs no reflective discovery.
+Embedding an application class index in the method name would break host reuse when applications reorder their registrations.
+A host-specific parameter type would also complicate access through bridges for non-public hosts.
+
+=== Missing entry points and older artifacts
+
+Version checks start with 0.2. Integrations upgrading from 0.1.x must regenerate all cooperating AOT artifacts.
+An older factory never calls the verifier. An older core or host may lack the expected entry point entirely.
+Leave JVM linkage errors such as `NoSuchMethodError` untouched. Do not probe for legacy methods, catch linkage errors to infer a version or add a legacy fallback.
+The dedicated diagnostic applies when the check runs and detects an incompatible value, including zero.
+
+== Alternatives and scope
+
+* Using artifact releases would force regeneration for unrelated changes and make snapshots and backports ambiguous.
+* One format number would couple two independently evolving contracts. Major and minor numbers alone would still leave consumers to decide which older outputs they understand.
+* Capability flags would add negotiation and testing complexity without a demonstrated need.
+* Supporting pre-versioning output would retain a lookup encoding unable to distinguish all class-file fields. The primary Quarkus integration already regenerates during the build.
+* Same-format artifacts can disagree on registration order. The integration remains responsible for packaging a coherent set. Registration fingerprints and automatic reordering are outside this change.
+* Runtime-generated accessors and AOT multi-value support are outside this design.
+
+== Verification
+
+Use the link:../testing/architecture.adoc[AOT runners] and keep the tests in the shared ASM test sources.
+Exercise the following cases with both backends.
+
+[cols="2,4",options="header"]
+|===
+|Scenario |Expected evidence
+|Factory construction
+|Both overloads check before publication. A failing check leaves no instance. Successful repeated calls preserve the original fallback. An unused host with an observable initializer remains uninitialized.
+|Version ranges
+|Test each boundary independently, including lower and upper endpoints, and values below and above the range. Use synthetic fixtures for future versions.
+|Lookup order
+|A wrong-loader class with the right name follows the ordinary miss policy. An incompatible registered target fails before lookup and never invokes fallback. A compatible target still handles index zero and genuine misses correctly.
+|Dispatch owners
+|Cover public and non-public transformed hosts, interfaces, public dispatchers, a fresh bridge over a stale host and a dispatcher that compares against its registered type.
+|Inherited marker
+|Omit only the subclass marker. A subclass-declared member must fail with a declaring-class mismatch before lookup, even with fallback configured. A superclass-declared member must still work on a subclass instance.
+|Missing marker
+|When no marker resolves, verify that `NoSuchMethodError` propagates unchanged.
+|Acquisition paths
+|Exercise fields, methods and constructors in split and unsplit lookup code, with and without fallback. Verify that unrelated linkage and user exceptions survive.
+|Invocation cost
+|Inspect emitted reader, writer and instantiator bodies for absence of compatibility calls, marker reads and additional dispatch guards.
+|Deployment
+|Retain deterministic host bytes, parent-loaded host reuse across renumbered applications and the standalone JVM test without generator dependencies.
+|===

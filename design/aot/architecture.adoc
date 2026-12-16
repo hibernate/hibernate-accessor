@@ -157,6 +157,7 @@ See the link:../../performance/benchmark-aot/README.md[dispatch benchmarks] befo
 Regenerate cooperating artifacts together when the protocol changes.
 There is currently no explicit compatibility check against core or between generated pieces.
 Matching formats alone would also be insufficient to establish consistent application registration order.
+The link:format-versioning.adoc[format versioning draft] describes the proposed checks and their rationale.
 
 The configured fallback handles missing registrations for supported operations.
 Multi-value generation is unsupported as a whole, so both multi-value factory methods throw `MultiValueAccessorGenerationException` even with fallback enabled.
