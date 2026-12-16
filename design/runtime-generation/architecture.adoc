@@ -1,0 +1,159 @@
+= Runtime bytecode generation
+:sectnums:
+:spi: ../../hibernate-accessor/src/main/java/org/hibernate/accessor/spi
+:asm: ../../hibernate-accessor-asm/src/shared/java/org/hibernate/accessor/asm/impl
+:cf: ../../hibernate-accessor/src/classfile/java/org/hibernate/accessor/classfile/impl
+
+A runtime factory starts from an already loaded class.
+A generated nestmate can access its private members directly.
+Whether that class can host a particular accessor depends on both lookup authority and the types its loader can resolve.
+The link:../architecture.adoc[shared acquisition and invocation contract] applies whichever mechanism succeeds.
+
+== Equivalent backends
+
+=== Requirements
+
+ASM, Byte Buddy and ClassFile MUST preserve equivalent behaviour for corresponding supported strategies.
+Changes to the link:{asm}/AbstractAsmAccessorFactory.java[shared ASM path] MUST be evaluated against the
+link:{cf}/AbstractClassFileAccessorFactory.java[ClassFile path] and vice versa.
+Maintain Byte Buddy through the link:../../hibernate-accessor-bytebuddy/build.gradle[shared source transformation].
+Maintain both ClassFile variants through the link:../../hibernate-accessor/build.gradle[core build].
+
+=== Implementation
+
+The three backends let frameworks reuse their existing bytecode dependencies.
+The Byte Buddy build substitutes its shaded ASM and backend names in the shared sources.
+ClassFile has independent emitters. The multi-release core JAR uses the SmallRye backport on Java 17–23 and a transformed variant using the JDK API from Java 24.
+
+[cols="1,2,2",options="header"]
+|===
+|Path |Generated work |Selection
+|`BULK_SWITCH` (default)
+|One reusable implementation per declaring class with indexed operations.
+|A single-member wrapper retains the implementation and member index. Concrete constructors can use the same implementation.
+|`PER_MEMBER`
+|A dedicated direct reader or writer per requested member.
+|Constructors delegate to the shared fallback without generating constructor bytecode.
+|Multi-value, all members declared on the requested class
+|One direct operation over the selected members.
+|Available under either strategy.
+|Multi-value with any inherited member
+|A hidden adapter in the backend module combines bulk accessors by declaring class.
+|Use the actual declaring types and preserve the original positions in the caller's array.
+|===
+
+Sharing a switch limits generated class count. Dedicated access removes an indexed dispatch at the cost of more classes when many members are used.
+The call site can still see many different reader implementations. Measure the actual access pattern before drawing conclusions about inlining.
+
+Inheritance alone does not grant nestmate access.
+If a subclass inherits a private field, a nestmate of the subclass may have no access to that field.
+The adapter delegates each access to the corresponding declaring class's bulk accessor, even under `PER_MEMBER`.
+See the link:https://in.relation.to/2026/10/28/peek-behind-the-curtain-of-accessor-codegen/[runtime generation article] for bytecode examples and trade-offs.
+
+== Before emission
+
+=== Requirements
+
+. Validate the request and apply the operation's eligibility rules. Reuse an eligible live cached accessor where available.
+. Before generating or dumping a target nestmate, use link:{spi}/NestmatePreflight.java[NestmatePreflight] with the dependencies of that path. The target loader MUST resolve each dependency without initialization to the same `Class` used by the factory. Obtain a private lookup through the configured access context.
+. For a hierarchy, check every distinct declaring type before generating the first component. An ineligible superclass MUST NOT leave newly generated components for the eligible subclass.
+. Use the authorized definition path. Successful preflight allows a definition attempt. Actual linkage can still fail.
+
+Keep the dependency list aligned with emitted bytecode, including error paths.
+The bulk path checks the backend bulk interface, `BulkAccessorMetadata` and `AccessorException`.
+Dedicated readers and writers and direct multi-value accessors check their respective core interfaces.
+
+=== Rationale and examples
+
+The failure behind link:https://github.com/hibernate/hibernate-accessor/pull/77[PR #77] occurred while acquiring an instantiator for a public `String` constructor during ORM result assembly.
+Opening `java.lang` allowed private lookup, but the bootstrap loader could not resolve the Hibernate bulk interface.
+The constructor had yet to execute.
+
+A special case for JDK constructors would miss readers, writers and isolated application loaders.
+An entity loader may even resolve a second copy of the interface. Comparing binary names would accept an incompatible class.
+Defining a private accessor in a new loader that sees both sides changes its runtime package and prevents joining the already loaded target's nest.
+The chosen design keeps ordinary target nestmates and skips known impossible generation before paying for emission.
+
+[[definition]]
+== Definition and lifetime
+
+=== Requirements
+
+Preserve the proof checks and authority boundaries in link:{spi}/CrossClassLoaderLookupBridge.java[CrossClassLoaderLookupBridge].
+The bridge constructor requires a full-privilege lookup. A failure here prevents factory construction before any accessor fallback can run.
+The helper MUST belong to the target runtime package. An ancestor loader's same-named helper cannot stand in for it.
+Adding a module read edge cannot establish loader visibility or open a closed package.
+
+Changes to caches MUST preserve unloading when either the application loader or the implementation loader outlives the other.
+
+=== Rationale and examples
+
+The framework needs to read the target module to obtain a private lookup.
+The generated nestmate runs in the target module, which in turn needs to read the accessor modules referenced by its bytecode.
+Within the same module a full-privilege target lookup can define the hidden nestmate directly.
+Crossing modules drops the lookup's `MODULE` privilege but retains enough package access to define a named helper.
+This also occurs on the classpath when different loaders have separate unnamed modules.
+The helper checks the caller's proof against both itself and the requested target, adds the target module's required reads and uses its own lookup to define a hidden nestmate of the target.
+
+Define the local helper before searching by name.
+An earlier lookup could register the target loader as an initiating loader for a parent's class and prevent local definition.
+If another factory wins the race, reuse the existing helper only after verifying its defining loader and module.
+The helper is shared by authorized callers. Its lifetime follows its loader, while a weakly linked hidden class may unload sooner.
+The link:../aot/architecture.adoc#placement[AOT forwarding bridge] solves a different access problem.
+
+A `ClassValue` entry can remain on a long-lived entity class after the factory disappears.
+A strong reference there to a library-defined value could retain a disposable implementation loader.
+Bulk and per-member caches use JDK containers and weak accessor references. A caller holding an accessor keeps the required implementation alive.
+The bulk implementation owns its index metadata. Once the last wrapper is released, a later acquisition may regenerate the implementation.
+
+== Failure boundaries
+
+=== Requirements
+
+Pass the same access configuration to fallback during acquisition.
+When the target is ineligible for nestmate generation, use the method-handle factory with reflection as its fallback.
+`PER_MEMBER` constructor acquisition uses this same chain directly.
+Among linkage errors, limit generation fallback to missing or inaccessible dependencies (`NoClassDefFoundError` and `IllegalAccessError`).
+Verification, class format and initialization errors MUST surface.
+Keep invalid request checks outside generation recovery.
+See the link:https://github.com/hibernate/hibernate-accessor/commit/61ed12d[decision to narrow linkage recovery].
+
+=== Rationale and examples
+
+A target loader can fail to resolve the generated accessor interface even when the framework can obtain a private lookup.
+In that case a method handle can invoke a concrete constructor without defining a nestmate or asking the framework to make the constructor reflectively accessible.
+The link:../../testing/hibernate-accessor-tck/src/main/java/org/hibernate/accessor/tck/util/AbstractPreflightTest.java[preflight tests] exercise this distinction with reflective access disabled.
+
+Sharing the fallback between the base factory and its concrete strategies removes the need to maintain a separate reflection path for `PER_MEMBER` constructors.
+The link:../../hibernate-accessor/src/main/java/org/hibernate/accessor/methodhandle/impl/MethodHandleAccessorFactory.java[method-handle factory] already handles reflection when it cannot acquire the handle.
+
+[[final-fields]]
+=== Implementation and limitations
+
+The linkage error restriction is separate from the current catch for `RuntimeException` during generation.
+For example, preflight wraps a missing dependency or denied lookup in `AccessorException`, a runtime exception.
+The catch covers other runtime exceptions from the generation block too.
+A static field request fails validation before that block and never reaches fallback.
+A public constructor in an exported package can remain accessible through reflection even if private lookup fails.
+Abstract construction delegates before bulk generation.
+
+Single final-field writers delegate and are subject to reflective access rules.
+Generated multi-value writers reject final fields with `MultiValueAccessorGenerationException` before fallback.
+Nest membership does not authorize direct writes to another class's final field.
+
+== Bulk member identity
+
+=== Requirements
+
+The switch cases and link:{spi}/BulkAccessorMetadata.java[metadata indexes] MUST use the same order from
+link:{spi}/BulkAccessorMembers.java[BulkAccessorMembers] for each declaring class.
+Keep discovery and indexing shared across runtime backends.
+Field registration and lookup MUST distinguish both name and JVM descriptor.
+
+=== Rationale and examples
+
+A superclass and subclass have separate tables, so field hiding alone does not require descriptor-aware keys.
+One class file can also declare two fields named `value` with different types, although Java source cannot express this layout.
+Indexing by name alone would overwrite one entry and could direct a write to the wrong field.
+link:https://github.com/hibernate/hibernate-accessor/pull/91[PR #91] aligned runtime field keys with
+link:../aot/architecture.adoc#keys[AOT lookup]. The accessor resolves the index during acquisition and retains it for invocation.

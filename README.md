@@ -307,21 +307,9 @@ emitting host methods. Do not supply writers for fields that remain final. Keep 
 runtime package and classloader. Injected public methods expose registered private members; this API
 is for trusted framework integration and does not establish module reads or exports.
 
-Host lookup methods use an `Index` suffix (for example, `$__hibernateAccessor_fieldReaderIndex`)
-and return an integer member index, or `-1` for an unknown key; zero is valid.
-The generated factory validates declaring-class identity, calls the lookup and directly constructs
-one of the three shared implementations with its application class index and the returned member index.
-Hosts reference neither generated implementation classes nor runtime creation hooks. This lets independent
-application classloaders use the same parent-loaded host, even when regenerating the application changes
-its class indexes. Identical host bytes, member registrations and generator settings produce identical
-transformed host bytes regardless of unrelated hosts being added, removed or reordered. Host-side bridges forward
-these integer lookups and must still be defined alongside their hosts.
-
-GenerationNames specifies four generated class names. hostVisitor and emitHostMethods generate host 
-lookup methods without requiring a host index. Injected lookup methods use an Index suffix and return
-a member index via a (String)int descriptor. Generated factories use that index to construct accessors.
-Hosts, bridges, implementations, and factories must be generated together. The same contract applies to
-the Byte Buddy AOT API.
+Generate hosts, bridges, dispatchers, shared implementations and factories as a consistent set.
+The [AOT architecture](design/aot/architecture.adoc) explains member lookup, classloader identity
+and how applications can share a parent-loaded host even when their class indexes differ.
 
 Initialize the generated factory with `create()`, or `create(AccessorFactory fallback)` when fallback
 generation is enabled. Both are first-call-wins: the factory is a singleton initialized under double-checked
@@ -338,33 +326,12 @@ is rejected and constructor argument counts are checked. Both multi-value method
 `MultiValueAccessorGenerationException`, even when a fallback factory is supplied. Bulk AOT access
 is deferred to a separate design.
 
-The directory processors (`AsmAotProcessor` and `ByteBuddyAotProcessor`) live in the
-non-published `testing/hibernate-accessor-aot-support` module. They are internal build/test
-infrastructure, not part of the published accessor APIs. They copy an unpacked class directory,
-discover members, transform selected hosts, and emit factories. Both AOT runners use this support
-module; a future build-tool plugin can inform a separately designed tooling API.
-
-AOT tests live in `testing/hibernate-accessor-tck-asm-aot` and
-`testing/hibernate-accessor-tck-bytebuddy-aot`. Each runner's `unpackTck` task extracts the shared
-TCK JAR, and `prepareTck` invokes the processor before test compilation. Only the prepared output
-is on the test classpath: the original TCK JAR is a build input, never a runtime dependency.
-JUnit discovers tests directly from the prepared directory, using a normal service provider for
-the generated factory. Tests requiring bulk access carry `@Tag("multi-accessor")`; tests requiring
-runtime class definition or classloader lifecycles carry `@Tag("runtime-class-definition")`.
-The AOT runners exclude both tags. New untagged tests in the shared TCK's `src/main/java` run automatically.
-
-Put runtime tests that require JDK 25 APIs in `testing/hibernate-accessor-tck/src/jdk25/java`.
-The runtime runners add these classes to the test classpath only when the selected test JVM is
-JDK 25 or later. They stay out of the TCK JAR used for AOT preparation.
-
-The dedicated modules also test string-hash collisions, large dispatch tables and a standalone
-JVM with generator dependencies absent. Run both backends with:
-
-```shell
-./gradlew :hibernate-accessor-tck-asm-aot:check :hibernate-accessor-tck-bytebuddy-aot:check
-```
+The directory processors are internal build and test support. See the [testing guide](design/testing/architecture.adoc)
+for AOT preparation, coverage and Gradle commands.
 
 ## Further reading
+
+For contributors, the [design guide](design/README.adoc) covers architecture, implementation decisions and testing.
 
 - [The quest for reflection-free access (Part 1)](https://in.relation.to/2026/10/22/quest-for-reflection-free-access/)
   explains why Hibernate Accessor was created and why existing JDK APIs did not meet its requirements.

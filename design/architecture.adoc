@@ -1,0 +1,140 @@
+= Hibernate Accessor architecture
+:sectnums:
+:api: ../hibernate-accessor/src/main/java/org/hibernate/accessor
+
+Hibernate projects repeatedly read and write object state and construct user types.
+A framework can resolve a member once, acquire a small accessor and reuse it across instances.
+The framework often selects that accessor dynamically from mapping metadata.
+Optimizations available to a benchmark with a single constant method handle may therefore be unavailable at the framework call site.
+Generated code can put a direct member access in the method body, or combine a tuple of accesses into one operation.
+This puts the choice of access mechanism and the handling of framework permissions in one library.
+The link:https://in.relation.to/2026/10/22/quest-for-reflection-free-access/[project background] describes the profiling and integration problems behind that choice.
+
+== Responsibility boundaries
+
+[cols="1,3",options="header"]
+|===
+|Component |Responsibility
+|Integrating framework
+|Select members, supply access authority, choose a factory and manage accessor lifetime. For build-time generation, also own discovery, enhancement and deployment.
+|Core API
+|link:{api}/AccessorFactory.java[AccessorFactory] accepts reflected members. The returned interfaces expose operations independently of how the factory implements them.
+|Core SPI
+|Share configuration, access operations, validation and support for generating code. Generated code can depend on SPI signatures even when no generator is installed.
+|Runtime implementations
+|Reflection, method handles and Lambda live in core. The link:runtime-generation/architecture.adoc[bytecode generators] are ClassFile in core, ASM and Byte Buddy in separate modules.
+|Build-time implementations
+|ASM and Byte Buddy provide link:aot/architecture.adoc[AOT generation]. A generated factory implements the core API for preselected members.
+|===
+
+== Acquisition and invocation
+
+=== Requirements
+
+Factories MUST preserve the observable API contract for operations they support.
+Changing a shared behaviour requires checking all implementations, including emitted code.
+Keep capability differences explicit.
+
+* During acquisition, validate instance fields and methods. A reader method takes no arguments and returns a value. A writer takes one argument and may return a value, which the writer discards.
+* Multi-value accessors MUST preserve the requested order of fields and methods, including duplicate positions and members declared on supertypes. Reject empty requests and validate the declaring relationship to the requested class.
+* Writers and instantiators MUST preserve unboxing and primitive widening. Passing null for a primitive fails with `NullPointerException`. An incompatible non-null argument fails with `ClassCastException`.
+* Instantiators MUST check argument count before invoking the constructor. A null argument array counts as zero arguments. Wrong arity raises `AccessorException`. An attempt to instantiate an abstract class through an acquired instantiator fails at invocation with `AccessorException`.
+* A variable-arity setter or constructor accepts its declared array as one argument. Preserve this shape when adapting method handles.
+* Exceptions from user getters, setters and constructors MUST propagate as the original throwable, including checked exceptions. Strategy fallback MUST NOT retry a user operation.
+
+See link:{api}/spi/MemberValidation.java[MemberValidation] for shared checks and the Javadoc of
+link:{api}/ValueReader.java[ValueReader], link:{api}/ValueWriter.java[ValueWriter],
+link:{api}/Instantiator.java[Instantiator], link:{api}/MultiValueReader.java[MultiValueReader] and
+link:{api}/MultiValueWriter.java[MultiValueWriter] for each operation.
+
+=== Rationale and examples
+
+A setter may mutate its receiver and then throw. Selecting another strategy after that exception could apply the mutation twice.
+Separate acquisition failures from invocation failures even when both throw the same exception type.
+Generated calls propagate the original failure directly. Reflection adapters unwrap `InvocationTargetException` so callers see the same throwable.
+
+Every factory, including a generated AOT factory, must accept a `Character` for an `int` field, setter or constructor parameter and reject a `Long`.
+The first conversion widens `char` to `int`. The second would narrow `long` to `int`.
+The shared link:../testing/hibernate-accessor-tck/src/main/java/org/hibernate/accessor/tck/tests/primitive/PrimitiveConversionMatrixTest.java[writer conversion matrix]
+and link:../testing/hibernate-accessor-tck/src/main/java/org/hibernate/accessor/tck/tests/instantiation/ConstructorConversionTest.java[constructor tests] exercise this contract.
+
+The link:{api}/lambda/impl/LambdaAccessorFactory.java[Lambda factory] uses method handles for two distinct reasons.
+
+* For fields, link:https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/invoke/LambdaMetafactory.html[LambdaMetafactory] requires a method or constructor as its implementation target. A field getter or setter handle cannot serve as that target, so the factory invokes the handle directly.
+* For methods taking a primitive value, the lambda adaptation used here would cast to the exact wrapper before unboxing. An `Integer` cast would reject the valid `Character` above. Invoking the setter handle allows unboxing and widening.
+
+For eligible methods the factory can cache a lambda when lookup privileges and loader lifetimes permit it.
+
+=== Capability differences
+
+Final-field writes depend on the chosen path and the authority available to it.
+See the link:runtime-generation/architecture.adoc#final-fields[runtime rules] and the link:aot/architecture.adoc#registration[AOT registration rules].
+Runtime factories support multi-value requests. The generated AOT factory explicitly rejects them.
+A runtime `BULK_SWITCH` is an implementation of indexed access and can serve a single-member request.
+A multi-value accessor is an API operation over an ordered group of members.
+
+[[diagnostics]]
+== Exceptions and logging
+
+=== Requirements
+
+For new library diagnostics, contributors SHOULD define exception factory methods on a JBoss Logging message logger.
+Use link:{api}/logging/impl/CoreLog.java[CoreLog] for core messages.
+Give each new message a unique `@Message` ID within the logger's assigned range, return the appropriate exception type and mark an underlying cause with `@Cause`.
+Throw the returned exception at the failure site.
+Preserve the API's exception types and the identity of exceptions thrown by user code.
+
+=== Rationale and examples
+
+`throw CoreLog.INSTANCE.errorInvokingMember(...)` constructs an exception with a consistent message ID and cause.
+The caller need not log the same failure separately.
+Existing code also constructs some exceptions directly.
+When emitting bytecode, check link:aot/architecture.adoc#visibility[which loader must resolve each reference] before introducing a diagnostic helper.
+Keep framework diagnostics on the side that can reach the logger.
+
+== Framework authority
+
+=== Requirements
+
+An integration supplying link:{api}/spi/AccessContext.java[AccessContext] MUST use a stable original lookup from the framework module that performs the caller-sensitive operations.
+Keep that authority consistent across module reads, private lookups, reflective access and fallback.
+A shared factory requires a context that supports concurrent callers.
+Treat the lookup, context and generated code as trusted capabilities.
+A restricted lookup alone MUST NOT be relied upon to confine the factory's reflection fallback.
+
+=== Rationale and examples
+
+An entity package may be open only to the framework.
+Calling `setAccessible` from the library can therefore have a different result from calling it in the framework.
+On the JVM, link:{api}/spi/LookupAccess.java[LookupAccess] uses an original lookup to add framework reads lazily and enable reflection with the framework's identity.
+For a lookup without the `ORIGINAL` mode it adds no read edges and retains the historical library-side reflection fallback.
+Runtime bytecode factories separately require link:runtime-generation/architecture.adoc#definition[full lookup privilege] at construction.
+A framework-owned context can make direct calls from its module, including in native executables where caller-sensitive handles can behave differently.
+Preserving caller identity does not establish support for generating new classes in a native executable.
+See link:../README.md#framework-access-context[configuration] and the link:https://github.com/hibernate/hibernate-accessor/commit/b8dc0d3e35a752124ced631feb0fe69cabfb7454[AccessContext change].
+
+[[impact]]
+== Change impact matrix
+
+Use these as review prompts. Follow the affected contract across its consumers and choose link:testing/architecture.adoc[verification] accordingly.
+
+[cols="2,4",options="header"]
+|===
+|Changing |Also inspect
+|Factory API, validation, conversion or exceptions
+|All runtime factories, generated AOT calls to core, shared TCK, link:#diagnostics[message loggers] and deliberate capability differences.
+|Runtime generation in ASM or ClassFile
+|The other implementation, derived Byte Buddy output, both strategies, multi-value composition and fallback.
+|Bulk member discovery or indexing
+|Shared member order, generated switch cases, AOT key agreement and the JDK 25 same-name field regression.
+|Generated type references, including exceptional paths
+|Target loader identity, module reads, backend preflight dependencies and generator-free AOT deployment.
+|Access context, bridges or caches
+|Caller identity, private access, reflective fallback, module arrangements and class unloading in both loader directions.
+|AOT lookup keys, signatures or dispatch owners
+|Metadata keys, reflected keys, transformed hosts, forwarding bridges, public dispatchers, factory and shared implementations.
+|Index assignment or chunking
+|Registration order, host independence, lookup and invocation agreement, collisions and method size limits.
+|TCK model or tags
+|Every applicable runner, AOT preparation and whether the intended path actually ran.
+|===
