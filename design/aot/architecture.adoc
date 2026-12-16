@@ -102,6 +102,27 @@ Inlining all public calls into the shared implementations would enlarge the oute
 A dedicated dispatcher adds one class per public registration but reuses link:{gen}/HostEmitter.java[member emission], including conversion and chunking.
 For a public interface such as `CharSequence` the dispatcher is a class, while the actual receiver call still uses interface invocation.
 
+[[compatibility]]
+== Format compatibility
+
+=== Requirements
+
+Keep the runtime API and dispatch protocol versions independent.
+Review changes to generated code against the bump rules in link:{gen}/GeneratorConstants.java[GeneratorConstants].
+Each consumer MUST understand every format in its inclusive range.
+
+* The factory constructor passes its embedded runtime API version to link:../../hibernate-accessor/src/main/java/org/hibernate/accessor/spi/AotCompatibility.java[AotCompatibility] before singleton publication. Core owns the runtime range.
+* On every accessor acquisition, after declaring-class identity matches and before member lookup, the factory MUST check the target's dispatch version against the range embedded in the factory.
+* Every transformed host and public dispatcher declares a public static synthetic `int $$__hibernateAccessor_dispatchVersion(Class<?> declaringClass)`. Compare the argument with the registered declaring type and return zero on mismatch. Zero is always incompatible. A bridge forwards the call unchanged.
+* A detected mismatch MUST throw `IncompatibleAotFormatException` before fallback. Keep all diagnostics in core and preserve unrelated linkage errors.
+* Do not scan hosts at startup, cache verification results or add compatibility work to accessor invocation.
+
+=== Rationale and examples
+
+A subclass missing its own marker can inherit a superclass marker.
+Passing the reflected member's declaring class lets the inherited method detect this mistake.
+See the link:format-versioning.adoc[design decisions and verification cases] for the 0.2 baseline and trade-offs.
+
 [[keys]]
 == Lookup and binding
 
@@ -155,9 +176,8 @@ See the link:../../performance/benchmark-aot/README.md[dispatch benchmarks] befo
 == Current limitations
 
 Regenerate cooperating artifacts together when the protocol changes.
-There is currently no explicit compatibility check against core or between generated pieces.
-Matching formats alone would also be insufficient to establish consistent application registration order.
-The link:format-versioning.adoc[format versioning draft] describes the proposed checks and their rationale.
+Pre-0.2 code can lack the verification call or the entry points it requires.
+Matching formats cannot establish consistent registration order across separately generated application artifacts.
 
 The configured fallback handles missing registrations for supported operations.
 Multi-value generation is unsupported as a whole, so both multi-value factory methods throw `MultiValueAccessorGenerationException` even with fallback enabled.

@@ -34,6 +34,8 @@ Additional evidence is needed to show that a runtime factory skipped an impossib
 |Use the link:{tck}/tests/crossclassloader[accessor lifetime and cross-loader fixtures] with a surviving application or implementation loader. Exercise both generation strategies.
 |Does AOT use the intended owner?
 |Use link:{aot}/AsmAotGeneratorTest.java[generator tests] with strict and fallback-enabled factories, an exported public target, a non-public host bridge, same-name fields and a fresh JVM without generator dependencies.
+|Do incompatible artifacts fail at the right boundary?
+|Use link:{aot}/AsmAotCompatibilityTest.java[compatibility tests] for factory publication, lazy dispatch checks, marker inheritance, isolated hosts and mismatches with fallback enabled.
 |Can the host resolve its injected code?
 |For link:../aot/architecture.adoc#visibility[visibility changes], exercise a parent that can load the entity and its bridge but cannot load core or the generated application classes. Keep core and the generated factory visible to the child. Cover failure paths as well as successful access.
 |Does transformation preserve unrelated host properties?

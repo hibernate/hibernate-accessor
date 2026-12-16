@@ -9,6 +9,7 @@ import org.hibernate.accessor.MultiValueReader;
 import org.hibernate.accessor.MultiValueWriter;
 import org.hibernate.accessor.ValueReader;
 import org.hibernate.accessor.ValueWriter;
+import org.hibernate.accessor.spi.AotCompatibility;
 
 import org.objectweb.asm.Opcodes;
 
@@ -23,6 +24,28 @@ public final class GeneratorConstants {
 	 * Transformed hosts retain their original class version; ASM's visitor API version is separate.
 	 */
 	public static final int GENERATED_CLASS_VERSION = Opcodes.V17;
+
+	/**
+	 * Bump when generated code requires a new or changed core API/SPI contract.
+	 * Review the runtime range in {@link AotCompatibility} independently.
+	 */
+	static final int RUNTIME_API_VERSION = 1;
+
+	/**
+	 * Bump for incompatible lookup keys, injected signatures or index semantics.
+	 * Zero is reserved for a marker inherited from a different declaring class.
+	 * Keep the marker signature stable. Chunk sizing and equivalent bytecode changes
+	 * do not affect this protocol.
+	 */
+	static final int DISPATCH_VERSION = 1;
+
+	// Widen only when this factory understands every dispatch format in the range.
+	static final int MIN_DISPATCH_VERSION = DISPATCH_VERSION;
+	static final int MAX_DISPATCH_VERSION = DISPATCH_VERSION;
+
+	static final String AOT_COMPATIBILITY_INTERNAL = fqcnToName( AotCompatibility.class.getName() );
+	static final String METHOD_NAME_DISPATCH_VERSION = "$$__hibernateAccessor_dispatchVersion";
+	static final String DISPATCH_VERSION_DESCRIPTOR = "(Ljava/lang/Class;)I";
 
 	static final String READER_INTERFACE_INTERNAL = fqcnToName( ValueReader.class.getName() );
 	static final String WRITER_INTERFACE_INTERNAL = fqcnToName( ValueWriter.class.getName() );

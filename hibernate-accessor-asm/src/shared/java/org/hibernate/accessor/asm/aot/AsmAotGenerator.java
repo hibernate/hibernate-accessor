@@ -59,7 +59,7 @@ public final class AsmAotGenerator {
 			Set<AotMemberMetadata> writers, Set<AotConstructorMetadata> constructors) {
 		validateReaders( host, readers );
 		validateWriters( host, writers );
-		new HostEmitter( visitor, host, readers, writers, constructors, chunks ).emit();
+		new HostEmitter( visitor, host, readers, writers, constructors, chunks ).emit( host.declaringClass() );
 	}
 
 	/**
@@ -201,7 +201,8 @@ public final class AsmAotGenerator {
 		var writer = new ClassWriter( ClassWriter.COMPUTE_FRAMES );
 		writer.visit( GeneratorConstants.GENERATED_CLASS_VERSION, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER | Opcodes.ACC_SYNTHETIC,
 				GenerationUtil.fqcnToName( name ), null, "java/lang/Object", null );
-		new HostEmitter( writer, name, false, registration.readers(), registration.writers(), registration.constructors(), chunks ).emit();
+		new HostEmitter( writer, name, false, registration.readers(), registration.writers(), registration.constructors(), chunks )
+				.emit( registration.declaringClass() );
 		writer.visitEnd();
 		return writer.toByteArray();
 	}

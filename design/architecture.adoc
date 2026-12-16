@@ -132,7 +132,7 @@ Use these as review prompts. Follow the affected contract across its consumers a
 |Access context, bridges or caches
 |Caller identity, private access, reflective fallback, module arrangements and class unloading in both loader directions.
 |AOT lookup keys, signatures or dispatch owners
-|Metadata keys, reflected keys, transformed hosts, forwarding bridges, public dispatchers, factory and shared implementations.
+|Metadata keys, reflected keys, transformed hosts, forwarding bridges, public dispatchers, factory, shared implementations and link:aot/architecture.adoc#compatibility[format compatibility].
 |Index assignment or chunking
 |Registration order, host independence, lookup and invocation agreement, collisions and method size limits.
 |TCK model or tags

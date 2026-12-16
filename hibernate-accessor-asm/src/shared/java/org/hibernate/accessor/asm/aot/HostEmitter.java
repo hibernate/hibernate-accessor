@@ -54,11 +54,30 @@ final class HostEmitter implements Opcodes {
 		this.constructors = new TreeSet<>( constructors );
 	}
 
-	void emit() {
+	void emit(String declaringClass) {
+		generateDispatchVersion( declaringClass );
 		generateReadMethod();
 		generateWriteMethod();
 		generateCreateMethod();
 		generateAccessorMethods();
+	}
+
+	private void generateDispatchVersion(String declaringClass) {
+		var mv = cv.visitMethod( ACC_PUBLIC | ACC_STATIC | ACC_SYNTHETIC, GeneratorConstants.METHOD_NAME_DISPATCH_VERSION,
+				GeneratorConstants.DISPATCH_VERSION_DESCRIPTOR, null, null );
+		mv.visitCode();
+		// A subclass missing its own marker can inherit this static method.
+		Label mismatch = new Label();
+		mv.visitVarInsn( ALOAD, 0 );
+		mv.visitLdcInsn( Type.getObjectType( fqcnToName( declaringClass ) ) );
+		mv.visitJumpInsn( IF_ACMPNE, mismatch );
+		pushIntConst( mv, GeneratorConstants.DISPATCH_VERSION );
+		mv.visitInsn( IRETURN );
+		mv.visitLabel( mismatch );
+		mv.visitInsn( ICONST_0 );
+		mv.visitInsn( IRETURN );
+		mv.visitMaxs( 0, 0 );
+		mv.visitEnd();
 	}
 
 	private void generateAccessorMethods() {

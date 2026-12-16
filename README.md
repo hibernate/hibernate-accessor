@@ -308,6 +308,10 @@ runtime package and classloader. Injected public methods expose registered priva
 is for trusted framework integration and does not establish module reads or exports.
 
 Generate hosts, bridges, dispatchers, shared implementations and factories as a consistent set.
+When upgrading from 0.1.x to 0.2, regenerate all AOT artifacts, including previously transformed hosts.
+If a generated factory detects an incompatible format, it throws `IncompatibleAotFormatException`
+even when fallback is configured. Older artifacts without the required entry points can fail with linkage errors.
+
 The [AOT architecture](design/aot/architecture.adoc) explains member lookup, classloader identity
 and how applications can share a parent-loaded host even when their class indexes differ.
 

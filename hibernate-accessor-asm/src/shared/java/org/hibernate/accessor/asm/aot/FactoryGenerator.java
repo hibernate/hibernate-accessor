@@ -2,6 +2,7 @@ package org.hibernate.accessor.asm.aot;
 
 import static org.hibernate.accessor.asm.aot.GenerationUtil.emitStringSwitch;
 import static org.hibernate.accessor.asm.aot.GenerationUtil.pushIntConst;
+import static org.hibernate.accessor.asm.aot.GeneratorConstants.AOT_COMPATIBILITY_INTERNAL;
 import static org.hibernate.accessor.asm.aot.GeneratorConstants.FACTORY_INTERFACE_INTERNAL;
 import static org.hibernate.accessor.asm.aot.GeneratorConstants.GENERATED_CLASS_VERSION;
 import static org.hibernate.accessor.asm.aot.GeneratorConstants.INSTANTIATOR_INTERFACE_INTERNAL;
@@ -180,9 +181,10 @@ class FactoryGenerator implements Opcodes {
 	// Example generated code (names, types and indexes depend on the registered members):
 	// private QuarkusHibernateAccessorFactory(AccessorFactory fallback) {
 	//     super();
+	//     AotCompatibility.verifyRuntime(QuarkusHibernateAccessorFactory.class, runtimeApiVersion);
 	//     this.fallback = fallback;
 	// }
-	// Without fallback, generate a private no-argument constructor containing only super().
+	// Without fallback, omit the parameter and field assignment.
 	private void generateConstructor(ClassWriter cw, boolean withFallback) {
 		String desc = withFallback
 				? "(L" + FACTORY_INTERFACE_INTERNAL + ";)V"
@@ -191,6 +193,9 @@ class FactoryGenerator implements Opcodes {
 		mv.visitCode();
 		mv.visitVarInsn( ALOAD, 0 );
 		mv.visitMethodInsn( INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false );
+		mv.visitLdcInsn( Type.getObjectType( FACTORY_IMPLEMENTATION_INTERNAL ) );
+		pushIntConst( mv, GeneratorConstants.RUNTIME_API_VERSION );
+		mv.visitMethodInsn( INVOKESTATIC, AOT_COMPATIBILITY_INTERNAL, "verifyRuntime", "(Ljava/lang/Class;I)V", false );
 		if ( withFallback ) {
 			mv.visitVarInsn( ALOAD, 0 );
 			mv.visitVarInsn( ALOAD, 1 );
@@ -322,6 +327,7 @@ class FactoryGenerator implements Opcodes {
 	//     switch (className) {
 	//         case "example.Model": {
 	//             if (member.getDeclaringClass() != Model.class) break;
+	//             AotCompatibility.verifyDispatch(Model.class, Model.$$__hibernateAccessor_dispatchVersion(Model.class), min, max);
 	//             int memberIndex = Model.$$__hibernateAccessor_fieldReaderIndex(key);
 	//             if (memberIndex >= 0) return new GeneratedReader(0, memberIndex);
 	//             break;
@@ -444,17 +450,7 @@ class FactoryGenerator implements Opcodes {
 	}
 
 
-	// Example generated class lookup block, using locals className (slot 2) and key (slot 3):
-	// switch (className) {
-	//     case "example.Model": {
-	//         if (member.getDeclaringClass() != Model.class) break;
-	//         int memberIndex = Model.$$__hibernateAccessor_fieldReaderIndex(key);
-	//         if (memberIndex >= 0) return new GeneratedReader(0, memberIndex);
-	//         // Jump to the caller's throw/fallback block.
-	//         break;
-	//     }
-	//     // Unmatched class names also jump to that block.
-	// }
+	// The switch in generateAccessor uses locals className (slot 2) and key (slot 3).
 	private void generateValueAccessorSwitch(MethodVisitor mv, List<String> classNames,
 			String hostMethodName, String hostMethodDesc, Label throwLabel) {
 		Label defaultLabel = new Label();
@@ -463,7 +459,7 @@ class FactoryGenerator implements Opcodes {
 			int index = classIndexes.get( classNames.get( classIdx ) );
 			DispatchTarget target = targets.get( index );
 
-			emitDeclaringClassCheck( caseMv, target, 1, throwLabel );
+			emitDispatchCheck( caseMv, target, 1, throwLabel );
 
 			caseMv.visitVarInsn( ALOAD, 3 );
 			caseMv.visitMethodInsn( INVOKESTATIC, target.internalOwner(), hostMethodName,
@@ -597,7 +593,7 @@ class FactoryGenerator implements Opcodes {
 			int index = classIndexes.get( classNames.get( classIdx ) );
 			DispatchTarget target = targets.get( index );
 
-			emitDeclaringClassCheck( caseMv, target, 2, mismatch );
+			emitDispatchCheck( caseMv, target, 2, mismatch );
 
 			caseMv.visitVarInsn( ALOAD, 1 );
 			caseMv.visitMethodInsn( INVOKESTATIC, target.internalOwner(), hostMethodName,
@@ -626,16 +622,28 @@ class FactoryGenerator implements Opcodes {
 		mv.visitEnd();
 	}
 
-	private static void emitDeclaringClassCheck(MethodVisitor mv, DispatchTarget target, int memberSlot, Label mismatch) {
+	private static void emitDispatchCheck(MethodVisitor mv, DispatchTarget target, int memberSlot, Label mismatch) {
 		mv.visitVarInsn( ALOAD, memberSlot );
 		mv.visitMethodInsn( INVOKEINTERFACE, "java/lang/reflect/Member", "getDeclaringClass", "()Ljava/lang/Class;", true );
+		mv.visitInsn( DUP );
 		if ( target.publicDeclaringClass() ) {
 			mv.visitLdcInsn( Type.getObjectType( GenerationUtil.fqcnToName( target.declaringClass() ) ) );
 		}
 		else {
 			mv.visitMethodInsn( INVOKESTATIC, target.internalOwner(), METHOD_NAME_HOST_CLASS, "()Ljava/lang/Class;", false );
 		}
-		mv.visitJumpInsn( IF_ACMPNE, mismatch );
+		// A foreign class with the same name is a normal miss. Only probe a matching target.
+		Label match = new Label();
+		mv.visitJumpInsn( IF_ACMPEQ, match );
+		mv.visitInsn( POP );
+		mv.visitJumpInsn( GOTO, mismatch );
+		mv.visitLabel( match );
+		mv.visitInsn( DUP );
+		mv.visitMethodInsn( INVOKESTATIC, target.internalOwner(), GeneratorConstants.METHOD_NAME_DISPATCH_VERSION,
+				GeneratorConstants.DISPATCH_VERSION_DESCRIPTOR, target.interfaceOwner() );
+		pushIntConst( mv, GeneratorConstants.MIN_DISPATCH_VERSION );
+		pushIntConst( mv, GeneratorConstants.MAX_DISPATCH_VERSION );
+		mv.visitMethodInsn( INVOKESTATIC, AOT_COMPATIBILITY_INTERNAL, "verifyDispatch", "(Ljava/lang/Class;III)V", false );
 	}
 
 	// Example generated terminal block; the factory method and member type vary by accessor kind:
